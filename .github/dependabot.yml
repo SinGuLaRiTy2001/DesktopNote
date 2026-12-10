@@ -9,3 +9,6 @@ updates:
     directory: /scripts
     schedule:
       interval: weekly
+    groups:
+      pyside:  # PySide6-Essentials requires the shiboken6 of the same version.
+        patterns: ["pyside6*", "shiboken6"]
