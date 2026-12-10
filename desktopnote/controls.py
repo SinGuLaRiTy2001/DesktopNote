@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import (
-    QEasingCurve,
     QElapsedTimer,
     QEvent,
     QPoint,
@@ -64,9 +63,10 @@ class OverlayScrollBar(QWidget):
     SCROLL_MS = 220
     LINE_PX = 20  # One wheel line; a notch scrolls QApplication.wheelScrollLines() lines.
     VISIBLE_MARGIN = 12  # Room kept around a row that ensure_visible() brings into view.
-    BOUNCE_PX = 24  # How far the content bounces at most.
-    BOUNCE_MS = 420
-    BOUNCE_PEAK = 0.3  # Share of the bounce spent moving out; the rest settles back.
+    BOUNCE_PX = 32  # How far the content bounces at most; one notch takes it about 22 px.
+    BOUNCE_MS = 700  # How long one notch's bounce takes to settle.
+    BOUNCE_RATE = 10.0  # The spring's rate per second; the bounce peaks after 1 / rate.
+    BOUNCE_PUSH = 28.0 * BOUNCE_RATE * math.e  # Speed of one notch, in px/s, for a 28 px stretch.
 
     def __init__(self, area: QScrollArea, theme: Theme):
         """Attaches the indicator to ``area``, whose own vertical scroll bar should be off."""
@@ -80,7 +80,12 @@ class OverlayScrollBar(QWidget):
         self._glide = motion.WindowGlide(self, self.SCROLL_MS, self._glide_step, motion.EASE_OUT)
         self._gliding_value = False  # True while the glide itself sets the bar's value.
         self._bounce = 0.0  # The content's shift from its place while it bounces, in px.
-        self._bounce_tween: motion.Tween | None = None
+        self._stretch = 0.0  # The spring's stretch, in px; the shift eases towards BOUNCE_PX.
+        self._stretch_speed = 0.0  # In px/s.
+        self._bounce_clock = QElapsedTimer()
+        self._bounce_timer = QTimer(self, interval=motion.display_frame_ms())
+        self._bounce_timer.setTimerType(Qt.PreciseTimer)
+        self._bounce_timer.timeout.connect(self._bounce_step)
         self._resized = QElapsedTimer()
         self._resized.start()
         self._hold = QTimer(self, singleShot=True, interval=self.HOLD_MS)
@@ -200,25 +205,37 @@ class OverlayScrollBar(QWidget):
 
     def bouncing(self) -> bool:
         """Returns whether the content is bouncing."""
-        return self._bounce_tween is not None and self._bounce_tween.is_running()
+        return self._bounce_timer.isActive()
 
     def _bounce_from(self, delta: float) -> None:
-        """Bounces the content away from the edge that a scroll by delta runs into."""
-        if not win_effects.animation_effects_on() or self.bouncing():
+        """Pushes the content away from the edge that a scroll by delta runs into.
+
+        The content hangs on a critically damped spring: each push adds speed, also while it is
+        still out, and it eases back to its place without swinging past it.
+        """
+        if not win_effects.animation_effects_on():
             return
-        peak = -math.copysign(min(1.0, abs(delta) / (2 * self.LINE_PX)) * self.BOUNCE_PX, delta)
-        out, back = QEasingCurve(QEasingCurve.OutCubic), QEasingCurve(QEasingCurve.InOutCubic)
+        push = min(1.0, abs(delta) / (2 * self.LINE_PX)) * self.BOUNCE_PUSH
+        self._stretch_speed -= math.copysign(push, delta)
+        if not self.bouncing():
+            self._bounce_clock.start()
+            self._bounce_timer.start()
 
-        def step(t: float) -> None:
-            if t < self.BOUNCE_PEAK:
-                self._bounce = peak * out.valueForProgress(t / self.BOUNCE_PEAK)
-            else:
-                self._bounce = peak * (1.0 - back.valueForProgress((t - self.BOUNCE_PEAK) / (1.0 - self.BOUNCE_PEAK)))
-            self._shift_content()
-
-        self._bounce_tween = motion.Tween(self, self.BOUNCE_MS, step, self.settled.emit,
-                                          easing=QEasingCurve.Linear)
-        self._bounce_tween.start()
+    def _bounce_step(self) -> None:
+        """Moves the spring on to the current time and shifts the content with it."""
+        t = self._bounce_clock.restart() / 1000.0
+        w, x, v = self.BOUNCE_RATE, self._stretch, self._stretch_speed
+        decay = math.exp(-w * t)
+        self._stretch = (x + (v + w * x) * t) * decay
+        self._stretch_speed = (v - w * (v + w * x) * t) * decay
+        if abs(self._stretch) < 0.3 and abs(self._stretch_speed) < 10.0:
+            self._stretch = self._stretch_speed = 0.0
+            self._bounce_timer.stop()
+        # The shift gives way more and more as it nears BOUNCE_PX, like a rubber band.
+        self._bounce = self.BOUNCE_PX * math.tanh(self._stretch / self.BOUNCE_PX)
+        self._shift_content()
+        if not self.bouncing():
+            self.settled.emit()
 
     def _shift_content(self) -> None:
         """Moves the content to its scroll position plus the bounce."""
