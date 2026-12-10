@@ -98,6 +98,23 @@ _PATHS: dict[str, str] = {
         '<circle cx="12" cy="7.8" r="1.15" fill="{c}"/>'
     ),
     "xmark": f'<path {_STROKE} d="M7 7l10 10M17 7L7 17"/>',
+    "cut": (
+        f'<circle {_STROKE} cx="6.5" cy="17.5" r="2.6"/><circle {_STROKE} cx="17.5" cy="17.5" r="2.6"/>'
+        f'<path {_STROKE} d="M8.4 15.6L17.5 4M15.6 15.6L6.5 4"/>'
+    ),
+    # Half a pixel lower: the back sheet's ink pulls the measured centre up (tools/align_audit.py).
+    "copy": (
+        f'<g transform="translate(0 0.5)"><rect {_STROKE} x="8.5" y="8.5" width="11.5" height="12" rx="2.5"/>'
+        f'<path {_STROKE} d="M15.5 5.5a2 2 0 0 0-2-2H6.5a2.5 2.5 0 0 0-2.5 2.5v7.5a2 2 0 0 0 2 2"/></g>'
+    ),
+    "paste": (
+        f'<path {_STROKE} d="M9 5H7.5A2.5 2.5 0 0 0 5 7.5v11A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-11'
+        f'A2.5 2.5 0 0 0 16.5 5H15"/><rect {_STROKE} x="9" y="3" width="6" height="4" rx="1.3"/>'
+    ),
+    "select_all": (
+        f'<rect {_STROKE} x="4" y="4" width="16" height="16" rx="3.5" stroke-dasharray="2.6 3"/>'
+        f'<path {_STROKE} d="M8.5 10h7M8.5 14h4.5"/>'
+    ),
     "quit": (
         f'<path {_STROKE} d="M13.5 4.5h-7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7M10.5 12h9M16.5 8.5L20 12l-3.5 3.5"/>'
     ),

@@ -115,7 +115,7 @@ class ContrastTest(unittest.TestCase):
                 ("menu delete (red)", t.red, menu, TEXT),
                 ("hovered menu row: text and icons", t.text, menu_hovered, TEXT),
                 ("hovered menu row: delete (red)", t.red, menu_hovered, TEXT),
-                ("white on highlight / selection", "#ffffff", [t.accent_fill], TEXT),
+                ("selected text", t.text, [over(t.selection, bg) for bg in m["rows"]], TEXT),
             ])
 
     def test_drag_pill_shows_on_any_glass(self):

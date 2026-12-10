@@ -1,6 +1,6 @@
 """Audits the vertical alignment of every icon with its text.
 
-Covers the tray menu, Settings menu and note menu rows, the to-do and reminder icons, the
+Covers the tray menu, Settings menu, note menu and text menu rows, the to-do and reminder icons, the
 due-date calendar icon and the pencil in the empty-note hint. For each pair the icon's ink
 centre is compared with the text's visual middle (Latin: cap top to baseline; CJK: ink box).
 Prints the offset in logical px (positive means the icon sits too low) and fails if any pair is
@@ -131,9 +131,25 @@ def audit(lang: str, scale: float) -> list[tuple[str, str, float]]:
         win._show_menu()
 
         def done():
-            """Measures the opened note menu, closes it and ends the run."""
+            """Measures the opened note menu, closes it and opens the text menu."""
             menu = [x for x in H.qapp().topLevelWidgets() if type(x).__name__ == "GlassMenu" and x.isVisible()][0]
             menu_rows("note menu", menu)
+            menu.close()
+            text_menu()
+        H.after(400, done)
+
+    def text_menu():
+        """Opens the text menu on a selected item, measures it and ends the run."""
+        win = list(app.windows.values())[0]
+        win.set_editing(True)
+        editor = win.rows[0].editor
+        editor.selectAll()
+        win._show_edit_menu(editor, QPoint(900, 500))
+
+        def done():
+            """Measures the opened text menu, closes it and ends the run."""
+            menu = [x for x in H.qapp().topLevelWidgets() if type(x).__name__ == "GlassMenu" and x.isVisible()][0]
+            menu_rows("text menu", menu)
             menu.close()
             H.finish(app)
         H.after(400, done)

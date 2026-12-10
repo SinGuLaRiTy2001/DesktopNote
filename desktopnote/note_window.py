@@ -24,9 +24,11 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QScrollArea,
     QStackedWidget,
+    QTextEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -43,6 +45,7 @@ from .items import ItemRow, TitleEdit
 from .models import Item, Note, now_iso
 from .popups import ColorPopup, DateTimePopup
 from .reorder import RowReorder
+from .selection import SpanSelection
 from .snapping import SnapMove
 from .theme import BODY_PT, CONTROL_RADIUS, MENU_RADIUS, Theme, css_color, glow_color, menu_qss, note_qss, tag_color
 
@@ -474,6 +477,7 @@ class NoteWindow(GlassWindow):
         self.title_edit.submitted.connect(self._title_submitted)
         self.title_edit.escapePressed.connect(lambda: self.set_editing(False))
         self.title_edit.editRequested.connect(lambda: self._edit_title())
+        self.title_edit.menuRequested.connect(self._show_edit_menu)
         root.addWidget(self.title_edit)
 
         # Scrollable content.
@@ -515,6 +519,7 @@ class NoteWindow(GlassWindow):
         self.scroll_indicator = OverlayScrollBar(self.scroll, theme)
         self.reorder = RowReorder(self.scroll, self.content_lay, self.scroll_indicator)
         self.reorder.moved.connect(self._move_row)
+        self.span = SpanSelection(lambda: self.rows, self)
         # Rows moving under a still cursor (scrolling, rows added or removed) update hover.
         self._hover_check = QTimer(self, singleShot=True, interval=0)
         self._hover_check.timeout.connect(lambda: motion.HoverFx.recheck(self))
@@ -671,6 +676,8 @@ class NoteWindow(GlassWindow):
         row.deleteRequested.connect(self._delete_row)
         row.newItemAfter.connect(self._new_after)
         row.insertBelow.connect(self._insert_below)
+        row.editor.menuRequested.connect(self._show_edit_menu)
+        self.span.watch(row)
         row.tabbed.connect(self._tab_from)
         row.focusPrevious.connect(self._backspace_row)
         row.editRequested.connect(lambda: self.set_editing(True))
@@ -869,6 +876,7 @@ class NoteWindow(GlassWindow):
         Leaving editing mode removes empty rows and folds the title away if it is blank.
         """
         self.editing = editing
+        self.span.clear()
         self.reorder.finish(animate=False)  # A held row drops at once, before empty rows go.
         if not editing:
             for row in [row for row in self.rows if not row.item.text.strip()]:
@@ -968,6 +976,32 @@ class NoteWindow(GlassWindow):
         pos = self.btn_more.mapToGlobal(QPoint(self.btn_more.width(), 0))
         menu.adjustSize()
         menu.popup(QPoint(pos.x() - menu.sizeHint().width(), pos.y() - menu.sizeHint().height() - 4))
+
+    def _show_edit_menu(self, editor: QTextEdit | QLineEdit, pos: QPoint) -> None:
+        """Opens the text menu (cut, copy, paste, select all) for editor at pos.
+
+        Read-only text offers copy and select all only. A selection across items is cut, copied
+        or pasted over as a whole.
+        """
+        theme, writable = self.theme, not editor.isReadOnly()
+        if isinstance(editor, QTextEdit):
+            text, selected, can_paste = editor.toPlainText(), editor.textCursor().hasSelection(), editor.canPaste()
+        else:
+            text, selected, can_paste = editor.text(), editor.hasSelectedText(), bool(QApplication.clipboard().text())
+        target = self.span if self.span.active() and isinstance(editor, QTextEdit) else editor
+        menu = glass_menu(theme, self)
+        menu.aboutToHide.connect(menu.deleteLater)
+        entries = [("cut", "edit.cut", target.cut, writable and selected),
+                   ("copy", "edit.copy", target.copy, selected),
+                   ("paste", "edit.paste", target.paste, writable and can_paste),
+                   (None, None, None, None),
+                   ("select_all", "edit.select_all", lambda: (self.span.clear(), editor.selectAll()), bool(text))]
+        for icon, key, slot, enabled in entries:
+            if icon is None:
+                menu.addSeparator()
+            elif writable or icon in ("copy", "select_all"):
+                menu.addAction(icons.menu_icon(icon, theme.text, theme.tertiary), tr(key), slot).setEnabled(enabled)
+        menu.popup(pos)
 
     def set_tint(self, tint: str) -> None:
         """Sets the note's tag colour (a tag key or a hex colour) and cross-fades the glow to it."""

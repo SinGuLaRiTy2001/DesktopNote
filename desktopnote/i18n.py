@@ -80,6 +80,10 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "menu.pin": ("置于顶层", "Keep on Top"),
     "menu.unpin": ("取消置顶", "Don't Keep on Top"),
     "menu.delete": ("删除记事板", "Delete Note"),
+    "edit.cut": ("剪切", "Cut"),
+    "edit.copy": ("复制", "Copy"),
+    "edit.paste": ("粘贴", "Paste"),
+    "edit.select_all": ("全选", "Select All"),
     # Items.
     "item.text": ("输入文本…", "Text…"),
     "item.todo": ("待办事项", "To-do"),

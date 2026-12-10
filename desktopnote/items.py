@@ -99,6 +99,7 @@ class AutoTextEdit(QTextEdit):
         backspaceOnEmpty: Emitted when Backspace is pressed in an empty editor.
         escapePressed: Emitted when Escape is pressed.
         editRequested: Emitted on a double click while read-only.
+        menuRequested: Emitted with the editor and the global position on a right-click.
     """
 
     textEdited = Signal(str)
@@ -108,6 +109,10 @@ class AutoTextEdit(QTextEdit):
     backspaceOnEmpty = Signal()
     escapePressed = Signal()
     editRequested = Signal()
+    menuRequested = Signal(object, QPoint)
+
+    def contextMenuEvent(self, e):
+        self.menuRequested.emit(self, e.globalPos())
 
     def __init__(self, text: str = "", placeholder: str = "", submit_on_enter: bool = False, parent=None):
         super().__init__(parent)
@@ -200,11 +205,17 @@ class TitleEdit(QLineEdit):
         submitted: Emitted on Enter, Tab or Down to continue into the items.
         escapePressed: Emitted when Escape is pressed.
         editRequested: Emitted on a double click while read-only.
+        menuRequested: Emitted with the title and the global position on a right-click.
     """
 
     submitted = Signal()
     escapePressed = Signal()
     editRequested = Signal()
+    menuRequested = Signal(object, QPoint)
+
+    def contextMenuEvent(self, e):
+        if not self.isReadOnly():
+            self.menuRequested.emit(self, e.globalPos())
 
     def __init__(self, text: str = "", parent=None):
         super().__init__(text, parent)
@@ -857,6 +868,11 @@ class ItemRow(QWidget):
         self._place_confirm()
 
     # --- Hold and drag -------------------------------------------------------
+    @property
+    def dragging(self) -> bool:
+        """Whether the row is being dragged to a new place."""
+        return self._dragging
+
     def _pressed(self, e) -> None:
         """Arms the hold, and its build-up, on a left press (in either mode)."""
         if e.button() == Qt.LeftButton:

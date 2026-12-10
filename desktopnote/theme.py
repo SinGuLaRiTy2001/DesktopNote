@@ -95,7 +95,7 @@ class Theme:
         tertiary: Icons and decoration only; any text uses secondary or darker.
         separator: Hairlines between sections.
         accent: Accent as a foreground (Done, ticked boxes).
-        accent_fill: Accent behind white text (menu highlight, text selection).
+        selection: Background of selected text, whose text keeps the text colour.
         orange: Reminder that is due soon.
         red: Overdue reminder and destructive actions.
         hover: Background of hovered controls.
@@ -127,7 +127,7 @@ class Theme:
     tertiary: str
     separator: str
     accent: str
-    accent_fill: str
+    selection: str
     orange: str
     red: str
     hover: str
@@ -179,7 +179,7 @@ LIGHT = Theme(
     tertiary="#717177",
     separator="rgba(60,60,67,0.16)",
     accent="#0054B0",
-    accent_fill="#0062CC",
+    selection="rgba(0,0,0,0.16)",
     orange="#923D00",
     red="#B10900",
     hover="rgba(0,0,0,0.06)",
@@ -210,7 +210,7 @@ DARK = Theme(
     tertiary="#9B9B9E",
     separator="rgba(84,84,88,0.55)",
     accent="#85C2FF",
-    accent_fill="#0A64D6",
+    selection="rgba(255,255,255,0.16)",
     orange="#FFAD2F",
     red="#FFA59D",
     hover="rgba(255,255,255,0.08)",
@@ -333,12 +333,12 @@ def note_qss(t: Theme) -> str:
     QWidget {{ color: {t.text}; background: transparent; }}
     /* Placeholders: set here, not via the palette - a style sheet resets the palette's colour to Qt's faded default. */
     QTextEdit {{ border: none; background: transparent;
-        selection-background-color: {t.accent_fill}; selection-color: white;
+        selection-background-color: {t.selection}; selection-color: {t.text};
         placeholder-text-color: {t.secondary}; }}
     QTextEdit[dim="true"] {{ color: {t.secondary}; }}  /* Done to-dos and reminders. */
     QLineEdit#title {{
         border: none; background: transparent; color: {t.text}; padding: 3px 0 5px 6px;
-        selection-background-color: {t.accent_fill}; selection-color: white; placeholder-text-color: {t.secondary};
+        selection-background-color: {t.selection}; selection-color: {t.text}; placeholder-text-color: {t.secondary};
     }}
     QToolButton {{ border: none; border-radius: {CONTROL_RADIUS}px; padding: 4px; background: transparent; }}
     QToolButton:pressed {{ background: {t.pressed}; }}
@@ -390,6 +390,6 @@ def popup_qss(t: Theme) -> str:
     QPushButton#danger {{ color: {t.red}; }}
     QLineEdit#hex {{
         background: {t.hover}; border: none; border-radius: {FIELD_RADIUS}px; padding: 3px 6px 4px 6px;
-        color: {t.text}; selection-background-color: {t.accent_fill}; selection-color: white;
+        color: {t.text}; selection-background-color: {t.selection}; selection-color: {t.text};
     }}
     """

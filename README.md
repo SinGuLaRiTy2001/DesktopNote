@@ -135,7 +135,8 @@ the pencil at the bottom right, to edit it; tap **Done** or press `Esc` to finis
 then **Delete**.
 
 **Keyboard.** `F2` or `Ctrl+E` starts or finishes editing. `Tab` and `Shift+Tab` move to the next
-and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item below.
+and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item below. Drag, or hold
+`Shift` and use the arrow keys, to select text across items; right-click it to cut, copy or paste.
 
 **Colour tags and Keep on Top.** Open a note's **⋯** menu to pick a colour tag (the last swatch
 opens a palette with hex input), to keep the note on top, or to delete it.
