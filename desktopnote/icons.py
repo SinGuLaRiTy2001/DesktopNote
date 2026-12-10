@@ -65,6 +65,11 @@ _PATHS: dict[str, str] = {
         f'<rect {_STROKE} x="4" y="3.5" width="16" height="17" rx="3.5"/>'
         f'<path {_STROKE} d="M8 9h8M8 13h8M8 17h5"/>'
     ),
+    "notes": (
+        f'<rect {_STROKE} x="7" y="6.5" width="13" height="14" rx="3"/>'
+        f'<path {_STROKE} d="M4 15.5V6a2.5 2.5 0 0 1 2.5-2.5h9M10.5 11.5h6M10.5 15.5h4"/>'
+    ),
+    "search": f'<circle {_STROKE} cx="10.5" cy="10.5" r="6"/><path {_STROKE} d="M15 15l5 5"/>',
     "circle": '<circle cx="12" cy="12" r="8" fill="{c}" stroke="rgba(0,0,0,.18)" stroke-width="1"/>',
     "settings": (
         f'<path {_STROKE} d="M4 7.5h8.5M16.5 7.5H20M4 16.5h3.5M11.5 16.5H20"/>'

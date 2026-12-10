@@ -17,6 +17,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QShortcut,
+    QTextCursor,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -45,6 +46,8 @@ from .items import ItemRow, TitleEdit
 from .models import Item, Note, now_iso
 from .popups import ColorPopup, DateTimePopup
 from .reorder import RowReorder
+from .search import TITLE, Match, search_note, search_notes, snippet
+from .search_ui import SearchBar, SearchResults
 from .selection import SpanSelection
 from .snapping import SnapMove
 from .theme import BODY_PT, CONTROL_RADIUS, MENU_RADIUS, Theme, css_color, glow_color, menu_qss, note_qss, tag_color
@@ -392,6 +395,7 @@ class NoteWindow(GlassWindow):
     Signals:
         changed: Content or geometry changed and should be persisted.
         newNoteRequested: A new note was requested from this note's menu; carries this window.
+        searchJump: A match in another note was chosen: (note id, query, Match).
         deleteRequested: Deleting this note was requested (and confirmed if it has content);
             carries this window.
 
@@ -411,6 +415,7 @@ class NoteWindow(GlassWindow):
     changed = Signal()
     newNoteRequested = Signal(object)
     deleteRequested = Signal(object)
+    searchJump = Signal(str, str, object)
 
     def __init__(self, note: Note, theme: Theme, soon_minutes: int, text_scale: float = 1.0):
         super().__init__(theme)
@@ -539,18 +544,31 @@ class NoteWindow(GlassWindow):
         self.sep.setObjectName("separator")
         root.addWidget(self.sep)
 
-        # Bottom bar: the toolbar, or the delete confirmation.
+        # Bottom bar: the toolbar, the delete confirmation or the find bar.
         self.bottom = QStackedWidget(self)
         self.bottom.setFixedHeight(38)
         self.bottom.addWidget(self._build_toolbar())
         self.bottom.addWidget(self._build_confirm())
+        self.search_bar = SearchBar(self)
+        self.search_bar.queryChanged.connect(lambda _text: self._search(keep=False))
+        self.search_bar.stepped.connect(self._step_match)
+        self.search_bar.scopeChanged.connect(lambda _all: self._search(keep=False))
+        self.search_bar.closed.connect(self.close_search)
+        self.bottom.addWidget(self.search_bar)
         root.addWidget(self.bottom)
+        self.notes_source = lambda: [self.note]  # All notes, for searching them; set by the app.
+        self._matches: list[Match] = []
+        self._match = 0  # The current match.
+        self._results: SearchResults | None = None
+        self._research = QTimer(self, singleShot=True, interval=0)  # Text changed while searching.
+        self._research.timeout.connect(lambda: self._search(keep=True))
 
         for item in note.items:
             self._add_row(item)
         for keys in ("F2", "Ctrl+E"):
             QShortcut(QKeySequence(keys), self, self.toggle_editing)
         self._undo_key = QShortcut(QKeySequence.Undo, self, self.undo_delete)
+        QShortcut(QKeySequence.Find, self, self.open_search)
         self._undo_key.setEnabled(False)
 
         self.apply_theme(theme)
@@ -569,6 +587,7 @@ class NoteWindow(GlassWindow):
         self.btn_done.setText(tr("note.done"))
         self.mode_slot.set_level(self._mode)  # Done's width depends on the language.
         self.undo_label.setText(tr("item.deleted"))
+        self.search_bar.retranslate()
         self.btn_undo.setText(tr("item.undo"))
         self._place_undo()
         self.confirm_label.setText(tr("note.confirm_delete"))
@@ -689,6 +708,12 @@ class NoteWindow(GlassWindow):
         self.btn_reminder.setIcon(icons.icon("bell", icon_color))
         self.btn_edit.setIcon(icons.icon("pencil", icon_color))
         self.btn_more.setIcon(icons.icon("ellipsis", icon_color))
+        self.search_bar.apply_theme(theme)
+        if self._results is not None:  # Rebuilt in the new theme.
+            self._results.close()
+            self._results.deleteLater()
+            self._results = None
+            self._show_results()
         self._update_placeholder()  # The inline icon is tinted with the theme.
         for row in self.rows:
             row.apply_theme(theme)
@@ -1050,6 +1075,128 @@ class NoteWindow(GlassWindow):
         """Stamps the note as updated and emits changed."""
         self.note.updated = now_iso()
         self.changed.emit()
+        if self.searching():
+            self._research.start()
+
+    # --- Search --------------------------------------------------------------
+    def searching(self) -> bool:
+        """Returns whether the find bar is open."""
+        return self.bottom.currentWidget() is self.search_bar
+
+    def open_search(self, query: str | None = None, match: Match | None = None) -> None:
+        """Opens the find bar, optionally with query and on match, and focuses its field.
+
+        A match in this note searches this note; without one the scope is kept.
+        """
+        bar = self.search_bar
+        self.bottom.setCurrentWidget(bar)
+        if match is not None:
+            bar.set_scope(False)
+        if query is not None and query != bar.field.text():
+            bar.field.blockSignals(True)
+            bar.field.setText(query)
+            bar.field.blockSignals(False)
+        self._search(keep=False)
+        if match is not None and match in self._matches:
+            self._go_to(self._matches.index(match))
+        bar.field.setFocus()
+        bar.field.selectAll()
+
+    def close_search(self) -> None:
+        """Closes the find bar and its highlights."""
+        self._matches = []
+        self._highlight()
+        self._hide_results()
+        self.bottom.setCurrentIndex(0)
+
+    def _search(self, keep: bool) -> None:
+        """Finds the query again; keep stays on the current match where it can."""
+        query = self.search_bar.field.text()
+        current = self._matches[self._match] if keep and self._matches else None
+        if self.search_bar.all_notes:
+            self._matches = search_notes(self.notes_source(), query)
+        else:
+            self._matches = search_note(self.note, query, title=False)
+        self._match = self._matches.index(current) if current in self._matches else 0
+        self._go_to(self._match, scroll=not keep)
+
+    def _step_match(self, step: int) -> None:
+        """Goes to the next (step 1) or previous (-1) match, round from the last to the first."""
+        if self._matches:
+            self._go_to((self._match + step) % len(self._matches))
+
+    def _go_to(self, index: int, scroll: bool = True) -> None:
+        """Makes match index the current one: counts, highlights and shows it."""
+        self._match = index
+        self.search_bar.set_count(index, len(self._matches))
+        self._highlight()
+        if self.search_bar.all_notes:
+            self._show_results()
+            return
+        self._hide_results()
+        if scroll and self._matches:
+            match = self._matches[index]
+            editor = self.rows[match.item].editor
+            cursor = editor.textCursor()
+            cursor.setPosition(match.start)
+            caret = editor.cursorRect(cursor)
+            top = editor.viewport().mapTo(self.content, caret.topLeft()).y()
+            self.scroll_indicator.ensure_span(top, caret.height())
+
+    def _highlight(self) -> None:
+        """Marks this note's matches in its items, the current one darker."""
+        current = self._matches[self._match] if self._matches else None
+        found: dict[int, list[Match]] = {}
+        for match in self._matches:
+            if match.note_id == self.note.id and match.item != TITLE:
+                found.setdefault(match.item, []).append(match)
+        for index, row in enumerate(self.rows):
+            marks = []
+            for match in found.get(index, []):
+                mark = QTextEdit.ExtraSelection()
+                mark.cursor = row.editor.textCursor()
+                mark.cursor.setPosition(match.start)
+                mark.cursor.setPosition(match.end, QTextCursor.KeepAnchor)
+                mark.format.setBackground(css_color(self.theme.selection if match == current else self.theme.match))
+                marks.append(mark)
+            row.editor.setExtraSelections(marks)
+
+    def _result_rows(self) -> list[tuple[str, tuple[str, str, str]]]:
+        """Returns the note name and the text around each match, for the results list."""
+        notes = {note.id: note for note in self.notes_source()}
+        rows = []
+        for match in self._matches:
+            note = notes[match.note_id]
+            text = note.title if match.item == TITLE else note.items[match.item].text
+            rows.append((note.label() or tr("search.untitled"), snippet(text, match.start, match.end)))
+        return rows
+
+    def _show_results(self) -> None:
+        """Shows the matches in all notes above the find bar, or hides the list without any."""
+        if not self._matches or not self.isVisible():
+            self._hide_results()
+            return
+        if self._results is None:
+            self._results = SearchResults(self.theme, self)
+            self._results.list.setFont(self.font())
+            self._results.list.hovered.connect(lambda index: self._go_to(index))
+            self._results.list.chosen.connect(self._open_result)
+        self._results.list.set_rows(self._result_rows(), self._match)
+        self._results.show_above(self.bottom)
+
+    def _hide_results(self) -> None:
+        if self._results is not None and self._results.isVisible():
+            self._results.close()
+
+    def _open_result(self, index: int) -> None:
+        """Goes to a match from the results list, in this note or another."""
+        match = self._matches[index]
+        query = self.search_bar.field.text()
+        self._hide_results()
+        if match.note_id == self.note.id:
+            self.open_search(query, match)
+        else:
+            self.searchJump.emit(match.note_id, query, match)
 
     # --- Menu ----------------------------------------------------------------
     def _show_menu(self) -> None:
@@ -1372,11 +1519,22 @@ class NoteWindow(GlassWindow):
         super().moveEvent(e)
         self.dock.window_moved()
         self._sync_geometry()
+        self._follow_results()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.body.setGeometry(QRect(self.content_shift, self.size()))
         self._sync_geometry()
+        self._follow_results()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self._hide_results()
+
+    def _follow_results(self) -> None:
+        """Keeps the list of matches in all notes above the find bar."""
+        if self._results is not None and self._results.isVisible():
+            self._results.show_above(self.bottom)
 
     def set_content_shift(self, shift: QPoint) -> None:
         """Draws the note moved by shift within its window, cut off at the window's edges.

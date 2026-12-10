@@ -174,8 +174,8 @@ class GlassPopup(QWidget):
         panel: The styled container widget for the popup's content.
     """
 
-    def __init__(self, theme: Theme, parent=None):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
+    def __init__(self, theme: Theme, parent=None, flags=Qt.Popup):
+        super().__init__(parent, flags | Qt.FramelessWindowHint)
         self.theme = theme
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose)

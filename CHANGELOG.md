@@ -13,6 +13,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Text can be selected across items, by dragging or with `Shift` and the arrow keys. Deleting it
   keeps the items; `Ctrl+Z` brings it back.
 
+- `Ctrl+F` finds text in a note, or in all notes, listing the matches above the find bar.
 - A long note scrolls along while you type, keeping the caret in view, and bounces softly when
   scrolled past its top or end (unless Windows' animation effects are off).
 

@@ -138,6 +138,10 @@ the pencil at the bottom right, to edit it; tap **Done** or press `Esc` to finis
 and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item below. Drag, or hold
 `Shift` and use the arrow keys, to select text across items; right-click it to cut, copy or paste.
 
+**Find.** `Ctrl+F` finds text in the note; `Enter` and `Shift+Enter` go to the next and previous
+match. The button next to the arrows switches to all notes, listing every match above the bar;
+click one to open its note.
+
 **Colour tags and Keep on Top.** Open a note's **⋯** menu to pick a colour tag (the last swatch
 opens a palette with hex input), to keep the note on top, or to delete it.
 

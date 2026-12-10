@@ -219,6 +219,8 @@ class DesktopNoteApp:
         win.changed.connect(self.schedule_save)
         win.newNoteRequested.connect(lambda source: self.new_note(near=source))
         win.deleteRequested.connect(self.delete_note)
+        win.searchJump.connect(self._open_match)
+        win.notes_source = lambda: self.store.notes
         self.windows[note.id] = win
         win.dock.restore()
         win.show_animated()
@@ -380,6 +382,13 @@ class DesktopNoteApp:
             win.bring_to_front()
         win.activateWindow()
         win.flash()
+
+    def _open_match(self, note_id: str, query: str, match) -> None:
+        """Brings the note of a match found from another note to the front, on that match."""
+        self.focus_note(note_id)
+        win = self.windows.get(note_id)
+        if win is not None:
+            win.open_search(query, match)
 
     def retheme(self) -> None:
         """Re-detects the theme and applies it to the notes, tooltips and tray menu."""

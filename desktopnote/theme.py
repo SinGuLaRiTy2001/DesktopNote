@@ -96,6 +96,7 @@ class Theme:
         separator: Hairlines between sections.
         accent: Accent as a foreground (Done, ticked boxes).
         selection: Background of selected text, whose text keeps the text colour.
+        match: Background of a found text; the current one has the selection's.
         orange: Reminder that is due soon.
         red: Overdue reminder and destructive actions.
         hover: Background of hovered controls.
@@ -128,6 +129,7 @@ class Theme:
     separator: str
     accent: str
     selection: str
+    match: str
     orange: str
     red: str
     hover: str
@@ -180,6 +182,7 @@ LIGHT = Theme(
     separator="rgba(60,60,67,0.16)",
     accent="#0054B0",
     selection="rgba(0,0,0,0.16)",
+    match="rgba(0,0,0,0.07)",
     orange="#923D00",
     red="#B10900",
     hover="rgba(0,0,0,0.06)",
@@ -211,6 +214,7 @@ DARK = Theme(
     separator="rgba(84,84,88,0.55)",
     accent="#85C2FF",
     selection="rgba(255,255,255,0.16)",
+    match="rgba(255,255,255,0.08)",
     orange="#FFAD2F",
     red="#FFA59D",
     hover="rgba(255,255,255,0.08)",
@@ -351,6 +355,11 @@ def note_qss(t: Theme) -> str:
     QToolButton#confirmDelete {{ color: {t.red}; font-weight: 600; }}
     QToolButton#doneButton {{ color: {t.accent}; font-weight: 600; padding: 3px 10px 5px 10px; }}  /* glyphs sit low */
     QLabel#placeholder {{ color: {t.secondary}; }}  /* font: NoteWindow._scale_hint */
+    QLineEdit#search {{
+        background: transparent; border: none; padding: 3px 6px 4px 2px;
+        color: {t.text}; selection-background-color: {t.selection}; selection-color: {t.text};
+        placeholder-text-color: {t.secondary};
+    }}
     QFrame#separator {{ background: {t.separator}; max-height: 1px; min-height: 1px; }}
     QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
     """
