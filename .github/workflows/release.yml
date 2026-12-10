@@ -30,7 +30,7 @@ jobs:
           test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
 
       - name: Run unit tests
-        run: python -m unittest discover tests -v
+        run: python -X faulthandler -m unittest discover tests -v  # A crash prints the Python stack.
 
       - name: Build the release
         run: python scripts/build.py
