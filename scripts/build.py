@@ -196,7 +196,7 @@ def main() -> int:
     parser.add_argument("--notes", action="store_true", help="print the release notes and exit")
     ver = version()
     if parser.parse_args().notes:
-        sys.stdout.write(release_notes(ver))
+        sys.stdout.buffer.write(release_notes(ver).encode("utf-8"))
         return 0
     shutil.rmtree(DIST, ignore_errors=True)
     BUILD.mkdir(exist_ok=True)
