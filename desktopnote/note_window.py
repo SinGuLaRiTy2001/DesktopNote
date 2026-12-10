@@ -580,6 +580,8 @@ class NoteWindow(GlassWindow):
         self.scroll.setWidget(self.content)
         root.addWidget(self.scroll, 1)
         self.scroll_indicator = OverlayScrollBar(self.scroll, theme)
+        # Rows keep their highlight while the content bounces, then follow the cursor.
+        self.scroll_indicator.settled.connect(lambda: [row.sync_hover() for row in self.rows])
         self.header_glass = _HeaderGlass(self)
         self.scroll.installEventFilter(self)
         self.scroll.verticalScrollBar().valueChanged.connect(self.header_glass.update)
@@ -797,6 +799,7 @@ class NoteWindow(GlassWindow):
         self.span.watch(row)
         row.editor.cursorPositionChanged.connect(self._caret_check.start)
         row.editor.installEventFilter(self)
+        row.hover_held = self.scroll_indicator.bouncing
         row.tabbed.connect(self._tab_from)
         row.focusPrevious.connect(self._backspace_row)
         row.editRequested.connect(lambda: self.set_editing(True))

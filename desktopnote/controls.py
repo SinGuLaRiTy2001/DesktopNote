@@ -49,7 +49,12 @@ class OverlayScrollBar(QWidget):
         area: The scroll area this indicator belongs to.
         theme: The theme used for drawing.
         bar: The area's (hidden) vertical scroll bar, which holds the scroll state.
+
+    Signals:
+        settled: Emitted when a bounce has settled back.
     """
+
+    settled = Signal()
 
     W = 10  # Hit width; the handle is drawn thinner, against the right edge.
     THIN, THICK = 4.0, 6.0
@@ -59,8 +64,8 @@ class OverlayScrollBar(QWidget):
     SCROLL_MS = 220
     LINE_PX = 20  # One wheel line; a notch scrolls QApplication.wheelScrollLines() lines.
     VISIBLE_MARGIN = 12  # Room kept around a row that ensure_visible() brings into view.
-    BOUNCE_PX = 10  # How far the content bounces at most.
-    BOUNCE_MS = 320
+    BOUNCE_PX = 24  # How far the content bounces at most.
+    BOUNCE_MS = 420
     BOUNCE_PEAK = 0.3  # Share of the bounce spent moving out; the rest settles back.
 
     def __init__(self, area: QScrollArea, theme: Theme):
@@ -193,10 +198,13 @@ class OverlayScrollBar(QWidget):
                 self._bounce_from(delta)
             self.scroll_by(delta)
 
+    def bouncing(self) -> bool:
+        """Returns whether the content is bouncing."""
+        return self._bounce_tween is not None and self._bounce_tween.is_running()
+
     def _bounce_from(self, delta: float) -> None:
         """Bounces the content away from the edge that a scroll by delta runs into."""
-        if not win_effects.animation_effects_on() or (self._bounce_tween is not None
-                                                      and self._bounce_tween.is_running()):
+        if not win_effects.animation_effects_on() or self.bouncing():
             return
         peak = -math.copysign(min(1.0, abs(delta) / (2 * self.LINE_PX)) * self.BOUNCE_PX, delta)
         out, back = QEasingCurve(QEasingCurve.OutCubic), QEasingCurve(QEasingCurve.InOutCubic)
@@ -208,7 +216,8 @@ class OverlayScrollBar(QWidget):
                 self._bounce = peak * (1.0 - back.valueForProgress((t - self.BOUNCE_PEAK) / (1.0 - self.BOUNCE_PEAK)))
             self._shift_content()
 
-        self._bounce_tween = motion.Tween(self, self.BOUNCE_MS, step, easing=QEasingCurve.Linear)
+        self._bounce_tween = motion.Tween(self, self.BOUNCE_MS, step, self.settled.emit,
+                                          easing=QEasingCurve.Linear)
         self._bounce_tween.start()
 
     def _shift_content(self) -> None:

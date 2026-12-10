@@ -36,7 +36,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QGraphicsDropShadowEffect,
-    QGraphicsOpacityEffect,
     QHBoxLayout,
     QSizePolicy,
     QSpacerItem,
@@ -296,6 +295,7 @@ class HoldDeleteButton(QToolButton):
         theme: The theme used for drawing.
         progress: How far the ring has closed, 0..1.
         glyph: Size of the × in px; it is drawn on a 24 px grid, like the icons in icons.py.
+        opacity: Opacity of the × and the ring, 0..1.
 
     Signals:
         held: Emitted once the ring has closed.
@@ -312,6 +312,7 @@ class HoldDeleteButton(QToolButton):
         self.theme = theme
         self.progress = 0.0
         self.glyph = 15
+        self.opacity = 1.0
         self._tween: motion.Tween | None = None
 
     def _run(self, target: float, duration: int, easing, on_done=None) -> None:
@@ -362,6 +363,7 @@ class HoldDeleteButton(QToolButton):
         """Paints the × and, while held, the ring around it, all on the button's centre."""
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(self.opacity)
         centre = QRectF(self.rect()).center()
         unit = self.glyph / 24  # The icon grid: a disc of radius 9, a cross 6 wide, strokes 2 thick.
         p.setPen(Qt.NoPen)
@@ -401,6 +403,7 @@ class ItemRow(QWidget):
         editor: The item's text editor.
         due_btn: The due-time button for reminders, or None for other types.
         del_btn: The delete button, shown only while editing and hovered.
+        hover_held: Returns whether the highlight stays as it is while rows move under the cursor.
 
     Signals:
         changed: Emitted when the item's text, done state or due time changes.
@@ -455,7 +458,9 @@ class ItemRow(QWidget):
         self._icon_px = self.ICON
         self._due_icon_px = self.DUE_ICON
         self._hover = 0.0  # Highlight level, eased.
+        self._hover_goal = 0.0
         self._hover_tween: motion.Tween | None = None
+        self.hover_held = lambda: False
         self._edit_level = 0.0  # 0..1, eased with edit mode; scales the delete button.
         self._edit_tween: motion.Tween | None = None
         self._lift = 0.0  # Hold build-up (to HINT_LIFT) and drag (1), eased: the lifted look.
@@ -525,9 +530,8 @@ class ItemRow(QWidget):
                                      QSizePolicy.Fixed)
         row.addItem(self._del_slot)
         self._del_dy = 0  # How far the button sits below the slot's top, following the text size.
-        self._del_fx = QGraphicsOpacityEffect(self.del_btn)  # Fades with the row highlight.
-        self._del_fx.setOpacity(0.0)
-        self.del_btn.setGraphicsEffect(self._del_fx)
+        self.del_btn.opacity = 0.0  # Fades with the row highlight.
+        self._deleted = False
         self.del_btn.setVisible(False)
 
         self.apply_theme(theme)
@@ -608,8 +612,7 @@ class ItemRow(QWidget):
 
     def _held(self) -> None:
         """Asks for the item to be deleted once its delete button has been held."""
-        # A child with an effect of its own would be left out of the row's fade (motion.fade_out).
-        self.del_btn.setGraphicsEffect(None)
+        self._deleted = True
         self.deleteRequested.emit(self)
 
     def _sync_delete(self) -> None:
@@ -617,11 +620,12 @@ class ItemRow(QWidget):
 
         It fades out as the row lifts for a drag.
         """
-        if self.del_btn.graphicsEffect() is None:  # Deleted: it fades with the row.
+        if self._deleted:  # It fades with the row.
             return
         level = self._visible_level()
-        self._del_fx.setOpacity(level)
+        self.del_btn.opacity = level
         self.del_btn.setVisible(level > 0.0)
+        self.del_btn.update()
 
     def _place_delete(self) -> None:
         """Puts the delete button in its slot, its centre on the first line's capitals."""
@@ -821,12 +825,24 @@ class ItemRow(QWidget):
         setattr(self, attr + "_tween", tween)
         tween.start()
 
+    def _hover_to(self, goal: float) -> None:
+        """Eases the highlight in (goal 1.0) or out (0.0), unless it is already heading there."""
+        if goal != self._hover_goal:
+            self._hover_goal = goal
+            self._ease("_hover", goal, motion.HoverFx.IN_MS if goal else motion.HoverFx.OUT_MS)
+
+    def sync_hover(self) -> None:
+        """Shows the highlight if the cursor is over the row, and hides it otherwise."""
+        self._hover_to(1.0 if self.underMouse() else 0.0)
+
     def enterEvent(self, e):
-        self._ease("_hover", 1.0, motion.HoverFx.IN_MS)
+        if not self.hover_held():
+            self._hover_to(1.0)
         super().enterEvent(e)
 
     def leaveEvent(self, e):
-        self._ease("_hover", 0.0, motion.HoverFx.OUT_MS)
+        if not self.hover_held():
+            self._hover_to(0.0)
         super().leaveEvent(e)
 
     # --- Hold and drag -------------------------------------------------------

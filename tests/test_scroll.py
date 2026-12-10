@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QElapsedTimer, QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -146,6 +146,23 @@ class SmoothScrollTest(unittest.TestCase):
         _wheel(self.win.scroll.viewport(), 2)
         shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS)
         self.assertEqual(set(shifts), {0})
+
+    def test_hover_stays_on_its_row_while_bouncing(self):
+        self.win.set_editing(True)
+        QTest.qWait(motion.MODE_MS + 100)
+        first, second = self.win.rows[0], self.win.rows[1]
+        QApplication.sendEvent(first, QEvent(QEvent.Enter))
+        _wheel(self.win.scroll.viewport(), 2)
+        QTest.qWait(30)
+        self.assertTrue(self.win.scroll_indicator.bouncing())
+        QApplication.sendEvent(first, QEvent(QEvent.Leave))
+        QApplication.sendEvent(second, QEvent(QEvent.Enter))
+        QTest.qWait(OverlayScrollBar.BOUNCE_MS // 3)
+        self.assertGreater(first._hover, 0.9, "the row under the cursor keeps its highlight")
+        self.assertEqual(second._hover, 0.0, "a row passing under the cursor is not highlighted")
+        QTest.qWait(OverlayScrollBar.BOUNCE_MS)
+        self.assertFalse(first.underMouse())
+        self.assertLess(first._hover, 0.1, "once settled, the highlight follows the cursor")
 
     def test_typing_keeps_the_caret_in_view(self):
         self.win.set_editing(True)
