@@ -87,24 +87,14 @@ flowchart LR
     Script -- "installs or rolls back the update, then restarts" --> GUI
 ```
 
-- **Desktop application.** The application controller owns the note windows, the tray menu,
-  reminders and the app's lifecycle. Only one instance runs per user; a second launch brings the
-  running app's notes to the front.
-- **Model and storage.** Notes and their items are plain data objects. The storage layer persists
-  them as JSON and keeps backups. A data-folder lock coordinates access to the data file: the app
-  holds it while it loads the notes at startup, and an offline command-line call holds it while it
-  reads and saves them. While the app runs, commands reach it through local IPC instead.
-- **Command line.** `desktopnote-cli` and the app share one set of note commands. While the app
-  runs, the command line sends each command to it over local inter-process communication, so the
-  change shows at once; otherwise it changes the data file directly, under the same lock.
-- **Updates.** The updater finds a newer release on GitHub, verifies the download against its
-  published SHA-256 checksum, and installs it as a journaled update transaction. Once the app has
-  quit, a script replaces the app files and records the transaction state in a journal. The
-  replaced files are kept until the new version confirms that it has started; otherwise, they are
-  restored. An interrupted update is rolled back at the next login or start, or finished if the
-  new version had already started.
-- **Windows integration.** Glass effects, keep-on-top, notifications and autostart use Windows
-  APIs; these parts are Windows-only.
+- **Desktop application.** Owns the note windows, the tray menu and reminders. Only one instance
+  runs per user; a second launch brings the notes to the front.
+- **Model and storage.** Notes are saved as JSON, with backups.
+- **Command line.** `desktopnote-cli` shares the app's note commands. While the app runs, it sends
+  them to the app, so changes show at once; otherwise it changes the data file directly.
+- **Updates.** The updater checks GitHub for a newer release, verifies the download and installs it.
+  An interrupted update is rolled back.
+- **Windows integration.** Glass effects, keep-on-top, notifications and autostart are Windows-only.
 
 ## Getting started
 
