@@ -531,6 +531,8 @@ class NoteWindow(GlassWindow):
         self._hover_check.timeout.connect(lambda: motion.HoverFx.recheck(self))
         self.scroll.verticalScrollBar().valueChanged.connect(self._hover_check.start)
         self.content.installEventFilter(self)
+        self._caret_check = QTimer(self, singleShot=True, interval=0)  # Once the rows have their new heights.
+        self._caret_check.timeout.connect(self._follow_caret)
         self.title_edit.installEventFilter(self)
 
         self.sep = QFrame(self)
@@ -711,6 +713,7 @@ class NoteWindow(GlassWindow):
         row.insertBelow.connect(self._insert_below)
         row.editor.menuRequested.connect(self._show_edit_menu)
         self.span.watch(row)
+        row.editor.cursorPositionChanged.connect(self._caret_check.start)
         row.editor.installEventFilter(self)
         row.tabbed.connect(self._tab_from)
         row.focusPrevious.connect(self._backspace_row)
@@ -887,6 +890,15 @@ class NoteWindow(GlassWindow):
     def _next_kind(row: ItemRow) -> str:
         """Returns the kind of item that continues after row: a to-do after a to-do, else text."""
         return "todo" if row.item.type == "todo" else "text"
+
+    def _follow_caret(self) -> None:
+        """Scrolls the caret of the item being typed in into view."""
+        editor = self.focusWidget()
+        if not self.editing or not any(editor is row.editor for row in self.rows):
+            return
+        caret = editor.cursorRect()
+        top = editor.viewport().mapTo(self.content, caret.topLeft()).y()
+        self.scroll_indicator.ensure_span(top, caret.height())
 
     def _insert_below(self, row: ItemRow) -> None:
         """Adds an item below row on Ctrl+Enter."""

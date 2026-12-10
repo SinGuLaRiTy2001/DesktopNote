@@ -25,6 +25,7 @@ ACCENT_ENABLE_BLURBEHIND = 3
 ACCENT_ENABLE_ACRYLICBLURBEHIND = 4
 
 WCA_ACCENT_POLICY = 19
+SPI_GETCLIENTAREAANIMATION = 0x1042
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
 DWMWA_BORDER_COLOR = 34
 DWMWCP_DONOTROUND = 1
@@ -420,6 +421,16 @@ def system_uses_dark_theme() -> bool:
             return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
     except OSError:
         return False
+
+
+def animation_effects_on() -> bool:
+    """Returns whether Windows' "Animation effects" setting is on (True if unknown or not Windows)."""
+    if not IS_WINDOWS:
+        return True
+    on = wintypes.BOOL(True)
+    if not ctypes.windll.user32.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, byref(on), 0):
+        return True
+    return bool(on.value)
 
 
 # --- Autostart ---------------------------------------------------------------

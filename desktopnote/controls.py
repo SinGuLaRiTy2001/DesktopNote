@@ -1,7 +1,10 @@
 """Small controls: scroll indicator, segmented control, text-size slider, tag picker, grabber."""
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import (
+    QEasingCurve,
     QElapsedTimer,
     QEvent,
     QPoint,
@@ -24,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import motion
+from . import motion, win_effects
 from .i18n import tr
 from .theme import TAGS, TEXT_SCALES, Theme, css_color, is_hex
 
@@ -39,6 +42,8 @@ class OverlayScrollBar(QWidget):
 
     It also scrolls the area smoothly: the wheel, a click on the track and ensure_visible() glide
     the content and the handle to their new position; dragging the handle follows the pointer.
+    Scrolling on past the top or the end bounces the content, unless Windows' animation effects
+    are off.
 
     Attributes:
         area: The scroll area this indicator belongs to.
@@ -54,6 +59,9 @@ class OverlayScrollBar(QWidget):
     SCROLL_MS = 220
     LINE_PX = 20  # One wheel line; a notch scrolls QApplication.wheelScrollLines() lines.
     VISIBLE_MARGIN = 12  # Room kept around a row that ensure_visible() brings into view.
+    BOUNCE_PX = 10  # How far the content bounces at most.
+    BOUNCE_MS = 320
+    BOUNCE_PEAK = 0.3  # Share of the bounce spent moving out; the rest settles back.
 
     def __init__(self, area: QScrollArea, theme: Theme):
         """Attaches the indicator to ``area``, whose own vertical scroll bar should be off."""
@@ -66,6 +74,8 @@ class OverlayScrollBar(QWidget):
         self._drag: float | None = None  # Pointer offset inside the handle.
         self._glide = motion.WindowGlide(self, self.SCROLL_MS, self._glide_step, motion.EASE_OUT)
         self._gliding_value = False  # True while the glide itself sets the bar's value.
+        self._bounce = 0.0  # The content's shift from its place while it bounces, in px.
+        self._bounce_tween: motion.Tween | None = None
         self._resized = QElapsedTimer()
         self._resized.start()
         self._hold = QTimer(self, singleShot=True, interval=self.HOLD_MS)
@@ -119,6 +129,8 @@ class OverlayScrollBar(QWidget):
         """
         if not self._gliding_value:
             self._glide.stop()
+        if self._bounce:
+            self._shift_content()
         if self._resized.elapsed() > 200:  # A resize clamping the value is not scrolling.
             self.flash()
         self.update()
@@ -149,9 +161,11 @@ class OverlayScrollBar(QWidget):
             w: A widget inside the area's content.
             height: The height ``w`` will have, if it is still growing; defaults to its height.
         """
-        content = self.area.widget()
-        top = w.mapTo(content, QPoint(0, 0)).y()
-        h = w.height() if height is None else height
+        top = w.mapTo(self.area.widget(), QPoint(0, 0)).y()
+        self.ensure_span(top, w.height() if height is None else height)
+
+    def ensure_span(self, top: int, h: int) -> None:
+        """Glides the content so that its part from top, h pixels high, is in view, with a little room."""
         view = self.area.viewport().height()
         margin = max(0, min(self.VISIBLE_MARGIN, (view - h) // 2))
         base = self._glide.target[1] if self._glide.is_running() else self.bar.value()
@@ -173,7 +187,34 @@ class OverlayScrollBar(QWidget):
             delta = -e.angleDelta().y() / 120 * step
         if delta:
             self.flash()
+            heading = self._glide.target[1] if self._glide.is_running() else self.bar.value()
+            top, end = heading <= 0, heading >= self.bar.maximum()
+            if self.bar.maximum() > 0 and ((delta < 0 and top) or (delta > 0 and end)):
+                self._bounce_from(delta)
             self.scroll_by(delta)
+
+    def _bounce_from(self, delta: float) -> None:
+        """Bounces the content away from the edge that a scroll by delta runs into."""
+        if not win_effects.animation_effects_on() or (self._bounce_tween is not None
+                                                      and self._bounce_tween.is_running()):
+            return
+        peak = -math.copysign(min(1.0, abs(delta) / (2 * self.LINE_PX)) * self.BOUNCE_PX, delta)
+        out, back = QEasingCurve(QEasingCurve.OutCubic), QEasingCurve(QEasingCurve.InOutCubic)
+
+        def step(t: float) -> None:
+            if t < self.BOUNCE_PEAK:
+                self._bounce = peak * out.valueForProgress(t / self.BOUNCE_PEAK)
+            else:
+                self._bounce = peak * (1.0 - back.valueForProgress((t - self.BOUNCE_PEAK) / (1.0 - self.BOUNCE_PEAK)))
+            self._shift_content()
+
+        self._bounce_tween = motion.Tween(self, self.BOUNCE_MS, step, easing=QEasingCurve.Linear)
+        self._bounce_tween.start()
+
+    def _shift_content(self) -> None:
+        """Moves the content to its scroll position plus the bounce."""
+        content = self.area.widget()
+        content.move(content.x(), -self.bar.value() + round(self._bounce))
 
     def _glide_step(self, _x: int, y: int) -> None:
         """Sets the bar's value for one frame of the glide."""

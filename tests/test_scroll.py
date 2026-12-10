@@ -1,4 +1,4 @@
-"""Scroll tests: a note with more items than fit scrolls smoothly, not in jumps.
+"""Scroll tests: a note with more items than fit scrolls smoothly, bounces at its ends and follows the caret.
 
 Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
@@ -14,7 +14,7 @@ from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from desktopnote import motion  # noqa: E402
+from desktopnote import motion, win_effects  # noqa: E402
 from desktopnote.controls import OverlayScrollBar  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
@@ -113,6 +113,55 @@ class SmoothScrollTest(unittest.TestCase):
             motion.HoverFx.recheck = staticmethod(original)
         self.assertIn(self.win, checked, "rows moved under a still cursor must update their hover")
         self.assertLess(len(checked), 30, "rechecks are coalesced")
+
+    def content_shifts(self, ms: int) -> list[int]:
+        """Returns how far the content sits from its scroll position, sampled for ``ms`` milliseconds."""
+        content, shifts, clock = self.win.content, [], QElapsedTimer()
+        clock.start()
+        while clock.elapsed() < ms:
+            QTest.qWait(4)
+            shifts.append(content.y() + self.bar.value())
+        return shifts
+
+    def test_scrolling_past_the_top_bounces(self):
+        _wheel(self.win.scroll.viewport(), 2)
+        shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS + 100)
+        self.assertGreater(max(shifts), 0, "the content moves down, away from the top")
+        self.assertLessEqual(max(shifts), OverlayScrollBar.BOUNCE_PX)
+        self.assertEqual(shifts[-1], 0, "and settles back")
+
+    def test_scrolling_past_the_end_bounces_up(self):
+        self.bar.setValue(self.bar.maximum())
+        _wheel(self.win.scroll.viewport(), -2)
+        shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS + 100)
+        self.assertLess(min(shifts), 0)
+        self.assertEqual(shifts[-1], 0)
+        self.assertEqual(self.bar.value(), self.bar.maximum())
+
+    def test_no_bounce_without_animation_effects(self):
+        original = win_effects.animation_effects_on
+        win_effects.animation_effects_on = lambda: False
+        try:
+            _wheel(self.win.scroll.viewport(), 2)
+            shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS)
+        finally:
+            win_effects.animation_effects_on = original
+        self.assertEqual(set(shifts), {0})
+
+    def test_typing_keeps_the_caret_in_view(self):
+        self.win.set_editing(True)
+        QTest.qWait(motion.MODE_MS + 100)  # The title folds in, shortening the view.
+        row = self.win.rows[-1]
+        self.bar.setValue(0)
+        row.focus_editor()
+        for _ in range(6):
+            QTest.keyClick(row.editor, Qt.Key_Return, Qt.ShiftModifier)
+        QTest.keyClicks(row.editor, "end")
+        self.record(OverlayScrollBar.SCROLL_MS + 150)
+        caret = row.editor.cursorRect()
+        bottom = row.editor.viewport().mapTo(self.win.scroll.viewport(), caret.bottomLeft()).y()
+        self.assertLessEqual(bottom, self.win.scroll.viewport().height())
+        self.assertGreaterEqual(bottom - caret.height(), 0)
 
 
 if __name__ == "__main__":
