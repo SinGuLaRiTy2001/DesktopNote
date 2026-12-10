@@ -36,6 +36,8 @@ class SmoothScrollTest(unittest.TestCase):
     """The wheel, the track and new rows glide the content; dragging the handle does not."""
 
     def setUp(self):
+        self._effects = win_effects.animation_effects_on
+        win_effects.animation_effects_on = lambda: True  # CI runners turn animation effects off.
         items = [Item(type="todo", text=f"Item {i}") for i in range(30)]
         self.win = NoteWindow(Note(w=260, h=260, items=items), LIGHT, 60, 1.0)
         self.win.show()
@@ -44,6 +46,7 @@ class SmoothScrollTest(unittest.TestCase):
         self.assertGreater(self.bar.maximum(), 0, "the note should be able to scroll")
 
     def tearDown(self):
+        win_effects.animation_effects_on = self._effects
         self.win.close()
         self.win.deleteLater()
 
@@ -139,13 +142,9 @@ class SmoothScrollTest(unittest.TestCase):
         self.assertEqual(self.bar.value(), self.bar.maximum())
 
     def test_no_bounce_without_animation_effects(self):
-        original = win_effects.animation_effects_on
         win_effects.animation_effects_on = lambda: False
-        try:
-            _wheel(self.win.scroll.viewport(), 2)
-            shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS)
-        finally:
-            win_effects.animation_effects_on = original
+        _wheel(self.win.scroll.viewport(), 2)
+        shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS)
         self.assertEqual(set(shifts), {0})
 
     def test_typing_keeps_the_caret_in_view(self):
