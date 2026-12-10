@@ -277,13 +277,11 @@ class _HeaderGlass(QWidget):
     """Frosted glass behind a note's top bar and title: rows scrolled up out of view show through it, blurred.
 
     It covers the area above the scroll area. While the note is scrolled, the rows just above the
-    view are drawn here blurred, as if they had slid under the header, and a hairline eases in
-    along its bottom edge.
+    view are drawn here, blurred.
     """
 
     BLUR = 14  # Blur radius in px.
     OPACITY = 0.4  # How strongly the blurred rows show.
-    LINE_IN = 12  # Px of scrolling over which the hairline eases in.
 
     def __init__(self, note: NoteWindow):
         super().__init__(note.body)
@@ -314,8 +312,6 @@ class _HeaderGlass(QWidget):
         p = QPainter(self)
         p.setOpacity(self.OPACITY)
         p.drawPixmap(QPoint(scroll.x(), -pad), motion.blur(pm, self.BLUR))
-        p.setOpacity(min(1.0, value / self.LINE_IN))
-        p.fillRect(QRect(scroll.x(), self.height() - 1, scroll.width(), 1), css_color(note.theme.separator))
 
 
 class _ModeSlot(QWidget):
@@ -584,7 +580,7 @@ class NoteWindow(GlassWindow):
         self.scroll.verticalScrollBar().valueChanged.connect(self.header_glass.update)
         self.reorder = RowReorder(self.scroll, self.content_lay, self.scroll_indicator)
         self.reorder.moved.connect(self._move_row)
-        self.span = SpanSelection(lambda: self.rows, self)
+        self.span = SpanSelection(lambda: self.rows, self._remove_row, self._insert_item, self)
         # Rows moving under a still cursor (scrolling, rows added or removed) update hover.
         self._hover_check = QTimer(self, singleShot=True, interval=0)
         self._hover_check.timeout.connect(lambda: motion.HoverFx.recheck(self))
@@ -915,16 +911,20 @@ class NoteWindow(GlassWindow):
         if not self._deleted:
             return
         item, index = self._deleted.pop()
-        index = min(index, len(self.rows))
-        self.note.items.insert(index, item)
-        row = self._add_row(item, index)
-        row.focus_editor()
-        motion.expand_in(row, on_done=lambda: self.scroll_indicator.ensure_visible(row))
-        self._touch()
+        self._insert_item(item, index).focus_editor()
         if self._deleted:
             self._undo_timer.start()
         else:
             self._show_undo(False)
+
+    def _insert_item(self, item: Item, index: int) -> ItemRow:
+        """Puts a removed item back at index, expanding its row into view; returns the row."""
+        index = min(index, len(self.rows))
+        self.note.items.insert(index, item)
+        row = self._add_row(item, index)
+        motion.expand_in(row, on_done=lambda: self.scroll_indicator.ensure_visible(row))
+        self._touch()
+        return row
 
     def _show_undo(self, show: bool) -> None:
         """Eases the undo bar in over the add buttons, or out; hiding it forgets the deleted items."""

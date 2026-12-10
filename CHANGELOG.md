@@ -11,7 +11,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   between items (`Tab` on the last item adds one), and `Ctrl+Enter` adds an item below.
 - A right-click on text opens a menu to cut, copy, paste and select all.
 - Text can be selected across items, by dragging or with `Shift` and the arrow keys. Deleting it
-  keeps the items; `Ctrl+Z` brings it back.
+  joins the first and last items, as in one text; `Ctrl+Z` brings it back.
 
 - `Ctrl+F` finds text in a note, or in all notes, listing the matches above the find bar.
 - A long title wraps onto more lines, and the title area grows and shrinks smoothly with it.

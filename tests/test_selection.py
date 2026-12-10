@@ -23,7 +23,7 @@ _app.setQuitOnLastWindowClosed(False)
 
 
 class SpanSelectionTest(unittest.TestCase):
-    """A selection runs on across items; editing it never merges or removes items."""
+    """A selection runs on across items; deleting it joins the first and last items, as in one text."""
 
     def setUp(self):
         items = [Item(type="text", text="Alpha one"), Item(type="todo", text="Beta"), Item(type="text", text="Gamma")]
@@ -76,19 +76,21 @@ class SpanSelectionTest(unittest.TestCase):
         self.assertTrue(self.win.span.active())
         self.assertTrue(self.win.span.text().endswith("\nBeta"), self.win.span.text())
 
-    def test_delete_clears_the_text_but_keeps_the_items(self):
+    def test_delete_joins_the_first_and_last_items(self):
         editor = self.select_by_keys(6, downs=2, lefts=2)
         QTest.keyClick(editor, Qt.Key_Delete)
-        self.assertEqual(self.texts(), ["Alpha ", "", "mma"])
-        self.assertEqual([r.item.type for r in self.win.rows], ["text", "todo", "text"])
+        self.assertEqual(self.texts(), ["Alpha mma"])
+        self.assertEqual([item.text for item in self.win.note.items], ["Alpha mma"])
         self.assertFalse(self.win.span.active())
-        QTest.keyClick(QApplication.focusWidget(), Qt.Key_Z, Qt.ControlModifier)
+        self.assertEqual(editor.textCursor().position(), 6, "the caret stays where the selection began")
+        QTest.keyClick(editor, Qt.Key_Z, Qt.ControlModifier)
         self.assertEqual(self.texts(), ["Alpha one", "Beta", "Gamma"], "one undo brings it all back")
+        self.assertEqual([r.item.type for r in self.win.rows], ["text", "todo", "text"])
 
     def test_typing_replaces_the_selection_in_the_first_item(self):
         editor = self.select_by_keys(6, downs=1)
         QTest.keyClicks(editor, "X")
-        self.assertEqual(self.texts(), ["Alpha X", "", "Gamma"])
+        self.assertEqual(self.texts(), ["Alpha X", "Gamma"])
 
     def test_copy_takes_one_line_per_item(self):
         editor = self.select_by_keys(0, downs=1)
