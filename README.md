@@ -137,6 +137,7 @@ the pencil at the bottom right, to edit it; tap **Done** or press `Esc` to finis
 **Keyboard.** `F2` or `Ctrl+E` starts or finishes editing. `Tab` and `Shift+Tab` move to the next
 and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item below. Drag, or hold
 `Shift` and use the arrow keys, to select text across items; right-click it to cut, copy or paste.
+`Ctrl+Z` and `Ctrl+Y` undo and redo any change in the note.
 
 **Find.** `Ctrl+F` finds text in the note; `Enter` and `Shift+Enter` go to the next and previous
 match. The button next to the arrows switches to all notes, listing every match above the bar;

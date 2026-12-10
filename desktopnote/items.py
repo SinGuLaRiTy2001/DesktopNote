@@ -128,6 +128,7 @@ class AutoTextEdit(QTextEdit):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setMinimumWidth(40)
         self.document().setDocumentMargin(DOC_MARGIN)
+        self.setUndoRedoEnabled(False)  # Undo is the note's (history.py).
         self.setPlaceholderText(placeholder)
         self.setPlainText(text)
         self.document().documentLayout().documentSizeChanged.connect(self._fit_height)

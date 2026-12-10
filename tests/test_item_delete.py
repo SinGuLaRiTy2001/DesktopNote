@@ -110,7 +110,8 @@ class ItemDeleteTest(unittest.TestCase):
         self.hold(self.row, HOLD + 150)
         QTest.qWait(200 + 300)
         self.assertFalse(self.win.undo_bar.isVisible())
-        self.assertEqual(self.win._deleted, [])
+        self.win.undo()
+        self.assertEqual(self.texts(), ["A", "B", "C"], "Ctrl+Z still brings it back")
 
     def test_leaving_edit_mode_drops_the_bar(self):
         self.hold(self.row, HOLD + 150)

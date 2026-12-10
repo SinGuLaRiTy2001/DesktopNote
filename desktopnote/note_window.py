@@ -43,6 +43,7 @@ from .controls import Grabber, OverlayScrollBar, TagPicker
 from .dates import default_due
 from .docking import EdgeDock
 from .glass import GlassWindow
+from .history import History, State
 from .i18n import tr
 from .items import ItemRow, TitleEdit
 from .models import Item, Note, now_iso
@@ -481,7 +482,11 @@ class NoteWindow(GlassWindow):
         self._mode = 0.0  # 0 viewing .. 1 editing, at an even pace; each part eases on its own.
         self._undo_level = 0.0  # 0 add buttons .. 1 undo bar, eased.
         self._undo_tween: motion.Tween | None = None
-        self._deleted: list[tuple[Item, int]] = []  # Deleted items and their places, latest last.
+        self.history = History(State.of(note))
+        self._applying = False  # True while undo or redo puts a state in place.
+        self._step_tag = ""  # Tag for the step being recorded ("delete" after a deletion).
+        self._record = QTimer(self, singleShot=True, interval=0)  # Changes in one go make one step.
+        self._record.timeout.connect(self._record_step)
         self._undo_timer = QTimer(self, singleShot=True, interval=self.UNDO_MS)
         self._undo_timer.timeout.connect(lambda: self._show_undo(False))
         self._mode_from = self._mode_to = 0.0  # The mode level a switch runs from and to.
@@ -580,7 +585,7 @@ class NoteWindow(GlassWindow):
         self.scroll.verticalScrollBar().valueChanged.connect(self.header_glass.update)
         self.reorder = RowReorder(self.scroll, self.content_lay, self.scroll_indicator)
         self.reorder.moved.connect(self._move_row)
-        self.span = SpanSelection(lambda: self.rows, self._remove_row, self._insert_item, self)
+        self.span = SpanSelection(lambda: self.rows, self._remove_row, self)
         # Rows moving under a still cursor (scrolling, rows added or removed) update hover.
         self._hover_check = QTimer(self, singleShot=True, interval=0)
         self._hover_check.timeout.connect(lambda: motion.HoverFx.recheck(self))
@@ -620,9 +625,9 @@ class NoteWindow(GlassWindow):
             self._add_row(item)
         for keys in ("F2", "Ctrl+E"):
             QShortcut(QKeySequence(keys), self, self.toggle_editing)
-        self._undo_key = QShortcut(QKeySequence.Undo, self, self.undo_delete)
+        QShortcut(QKeySequence.Undo, self, self.undo)
+        QShortcut(QKeySequence.Redo, self, self.redo)
         QShortcut(QKeySequence.Find, self, self.open_search)
-        self._undo_key.setEnabled(False)
 
         self.apply_theme(theme)
         self.setGeometry(note.x, note.y, note.w, note.h)
@@ -705,7 +710,7 @@ class NoteWindow(GlassWindow):
         self.btn_undo = QToolButton(self.undo_bar)
         self.btn_undo.setObjectName("undoButton")
         self.btn_undo.setCursor(Qt.PointingHandCursor)
-        self.btn_undo.clicked.connect(self.undo_delete)
+        self.btn_undo.clicked.connect(self.undo)
         undo_lay.addWidget(self.undo_label)
         undo_lay.addWidget(self.btn_undo)
         self._undo_fx = motion.ShiftFade(self.undo_bar)
@@ -847,6 +852,7 @@ class NoteWindow(GlassWindow):
         row = self._add_row(item)
         motion.expand_in(row)
         QTimer.singleShot(0, row, lambda: self.scroll_indicator.ensure_visible(row, row.sizeHint().height()))
+        self.history.reset(State.of(self.note))
 
     def refresh_item(self, item: Item) -> None:
         """Shows the current text, due time and done state of an item changed from outside."""
@@ -855,6 +861,8 @@ class NoteWindow(GlassWindow):
                 if row.editor.toPlainText() != item.text:
                     row.editor.setPlainText(item.text)
                 row.refresh()
+        self._record.stop()
+        self.history.reset(State.of(self.note))
 
     def forget_item(self, item: Item) -> None:
         """Fades out the row of an item that was deleted from outside (already gone from the note)."""
@@ -863,6 +871,7 @@ class NoteWindow(GlassWindow):
                 self.rows.remove(row)
                 motion.fade_out(row)  # Deletes the widget when done.
                 self.hint.setVisible(not self.rows)
+                self.history.reset(State.of(self.note))
                 return
 
     def _remove_row(self, row: ItemRow, deleted: bool = False) -> int:
@@ -903,37 +912,107 @@ class NoteWindow(GlassWindow):
 
     def _delete_row(self, row: ItemRow) -> None:
         """Deletes row's item and offers to undo it."""
-        self._deleted.append((row.item, self._remove_row(row, deleted=True)))
-        self._show_undo(True)
+        self._step_tag = "delete"
+        self._remove_row(row, deleted=True)
 
-    def undo_delete(self) -> None:
-        """Brings back the latest deleted item at its place."""
-        if not self._deleted:
+    # --- Undo ----------------------------------------------------------------
+    def _record_step(self) -> None:
+        """Records the note's content as a step; the undo bar shows only right after a deletion."""
+        tag, self._step_tag = self._step_tag, ""
+        if not self.history.record(State.of(self.note), tag):
             return
-        item, index = self._deleted.pop()
-        self._insert_item(item, index).focus_editor()
-        if self._deleted:
-            self._undo_timer.start()
-        else:
+        if tag == "delete":
+            self._show_undo(True)
+        elif self._undo_timer.isActive():
             self._show_undo(False)
 
-    def _insert_item(self, item: Item, index: int) -> ItemRow:
-        """Puts a removed item back at index, expanding its row into view; returns the row."""
-        index = min(index, len(self.rows))
-        self.note.items.insert(index, item)
-        row = self._add_row(item, index)
-        motion.expand_in(row, on_done=lambda: self.scroll_indicator.ensure_visible(row))
-        self._touch()
-        return row
+    def undo(self) -> None:
+        """Takes back the latest step: typing, an added, deleted or moved item, a tick or a due time."""
+        self._record_step()  # A change still waiting to be recorded comes first.
+        self._go_to_state(self.history.undo())
+        if self._undo_timer.isActive() and self.history.next_undo_tag() != "delete":
+            self._show_undo(False)
+
+    def redo(self) -> None:
+        """Does the latest undone step again."""
+        if self._undo_timer.isActive():
+            self._show_undo(False)
+        self._go_to_state(self.history.redo())
+
+    def _go_to_state(self, state: State | None) -> None:
+        """Shows the note as in state: its title, and its items' text, kinds, ticks, due times and order.
+
+        Rows are kept where their items stay, removed or added where they go or come back, and
+        the caret goes to where the text changed.
+        """
+        if state is None:
+            return
+        before = State.of(self.note)
+        self._applying = True
+        wanted = {s.id: s for s in state.items}
+        for row in list(self.rows):
+            s = wanted.get(row.item.id)
+            if s is None or s.type != row.item.type:  # Gone; or a new kind, which needs a new row.
+                self.rows.remove(row)
+                motion.collapse_out(row)
+        for index, s in enumerate(state.items):
+            row = next((r for r in self.rows if r.item.id == s.id), None)
+            if row is None:
+                row = self._add_row(s.apply_to(None), min(index, len(self.rows)))
+                motion.expand_in(row)
+                continue
+            s.apply_to(row.item)
+            if row.editor.toPlainText() != s.text:
+                row.editor.setPlainText(s.text)
+            row.refresh()
+        order = [s.id for s in state.items]
+        if [r.item.id for r in self.rows] != order:
+            self.rows.sort(key=lambda r: order.index(r.item.id))
+            first = min(self.content_lay.indexOf(r) for r in self.rows)
+            for r in self.rows:
+                self.content_lay.removeWidget(r)
+            for i, r in enumerate(self.rows):
+                self.content_lay.insertWidget(first + i, r)
+        self.note.items = [r.item for r in self.rows]
+        if self.title_edit.toPlainText() != state.title:
+            self.title_edit.setPlainText(state.title)
+            motion.fold(self.title_box, self.editing or bool(state.title.strip()), motion.MODE_MS)
+        self.note.title = state.title
+        self.hint.setVisible(not self.rows)
+        self._applying = False
+        self.note.updated = now_iso()
+        self.changed.emit()
+        self._show_change(before, state)
+
+    def _show_change(self, before: State, after: State) -> None:
+        """Puts the caret after the text that changed between two states, and scrolls it into view."""
+        if not self.editing:
+            return
+        if before.title != after.title:
+            editor, old, new = self.title_edit, before.title, after.title
+        else:
+            old_items = {s.id: s for s in before.items}
+            changed = next((s for s in after.items if old_items.get(s.id) != s), None)
+            if changed is None:
+                return
+            row = next(r for r in self.rows if r.item.id == changed.id)
+            editor, new = row.editor, changed.text
+            old = old_items[changed.id].text if changed.id in old_items else ""
+        same_end = 0
+        while same_end < min(len(old), len(new)) and old[len(old) - 1 - same_end] == new[len(new) - 1 - same_end]:
+            same_end += 1
+        editor.setFocus()
+        cursor = editor.textCursor()
+        cursor.setPosition(len(new) - same_end)
+        editor.setTextCursor(cursor)
+        self._caret_check.start()
 
     def _show_undo(self, show: bool) -> None:
-        """Eases the undo bar in over the add buttons, or out; hiding it forgets the deleted items."""
+        """Eases the undo bar in over the add buttons, or out."""
         if show:
             self._undo_timer.start()
         else:
             self._undo_timer.stop()
-            self._deleted.clear()
-        self._undo_key.setEnabled(show)
         if self._undo_tween is not None:
             self._undo_tween.stop()
         start, target = self._undo_level, 1.0 if show else 0.0
@@ -1129,9 +1208,12 @@ class NoteWindow(GlassWindow):
                 row.refresh(now)
 
     def _touch(self) -> None:
-        """Stamps the note as updated and emits changed."""
+        """Stamps the note as updated, emits changed and records the change for undo."""
+        if self._applying:
+            return
         self.note.updated = now_iso()
         self.changed.emit()
+        self._record.start()
         if self.searching():
             self._research.start()
 
@@ -1563,15 +1645,14 @@ class NoteWindow(GlassWindow):
         super().leaveEvent(e)
 
     def eventFilter(self, obj, ev):
-        """Updates hover whenever the content's layout moves its rows; lets Ctrl+Z undo a deletion."""
+        """Updates hover whenever the content's layout moves its rows; sends Ctrl+Z and Ctrl+Y to the note's history."""
         if obj is self.content and ev.type() in (QEvent.Resize, QEvent.LayoutRequest):
             self._hover_check.start()
             self.header_glass.update()
         elif obj is self.scroll and ev.type() in (QEvent.Move, QEvent.Resize):
             self.header_glass.place()
-        elif (ev.type() == QEvent.ShortcutOverride and self._undo_key.isEnabled()
-              and ev.matches(QKeySequence.Undo)):
-            ev.ignore()  # The editor's own undo gives way while the undo bar shows.
+        elif ev.type() == QEvent.ShortcutOverride and (ev.matches(QKeySequence.Undo) or ev.matches(QKeySequence.Redo)):
+            ev.ignore()  # The note's undo, not the editor's own.
             return True
         return super().eventFilter(obj, ev)
 

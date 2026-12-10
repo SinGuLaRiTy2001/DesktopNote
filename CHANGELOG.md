@@ -12,7 +12,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A right-click on text opens a menu to cut, copy, paste and select all.
 - Text can be selected across items, by dragging or with `Shift` and the arrow keys. Deleting it
   joins the first and last items, as in one text; `Ctrl+Z` brings it back.
-
+- `Ctrl+Z` and `Ctrl+Y` undo and redo every change in a note, up to 200 steps: typing, the
+  title, added, deleted and moved items, ticks and due times.
 - `Ctrl+F` finds text in a note, or in all notes, listing the matches above the find bar.
 - A long title wraps onto more lines, and the title area grows and shrinks smoothly with it.
   Items scrolled up show through it as frosted glass.

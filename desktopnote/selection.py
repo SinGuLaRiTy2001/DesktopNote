@@ -1,10 +1,9 @@
 """Text selection across the items of a note.
 
-Each item has its own editor, and Qt's selection ends at an editor's edge. A drag or Shift+arrow
-key that leaves an item selects on into the next ones: each item between the two ends shows its
-part of the selection. Deleting it works as in one text: what is left of the first item and of
-the last item join in the first item, and the items between go. Typing or pasting replaces the
-selection the same way. One Ctrl+Z right after brings it all back.
+A drag or Shift+arrow key that leaves an item selects on into the next ones; each item between
+the two ends shows its part of the selection. Deleting it joins what is left of the first and
+last items in the first item and removes the items between. Typing or pasting replaces the
+selection the same way.
 """
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 if TYPE_CHECKING:
     from .items import ItemRow
-    from .models import Item
 
 _MOVES = {Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp,
           Qt.Key_PageDown}
@@ -32,20 +30,15 @@ class SpanSelection(QObject):
     Attributes:
         rows: Returns the note's rows in order.
         remove: Removes a row and its item from the note.
-        insert: Puts an item back into the note at an index and returns its new row.
     """
 
-    def __init__(self, rows: Callable[[], list[ItemRow]], remove: Callable[[ItemRow], object],
-                 insert: Callable[[Item, int], ItemRow], parent: QObject):
+    def __init__(self, rows: Callable[[], list[ItemRow]], remove: Callable[[ItemRow], object], parent: QObject):
         super().__init__(parent)
-        self.rows, self.remove, self.insert = rows, remove, insert
+        self.rows, self.remove = rows, remove
         self._anchor: tuple[ItemRow, int] | None = None
         self._head: tuple[ItemRow, int] | None = None
         self._dragging = False
         self._shown: set[ItemRow] = set()  # Rows whose editors show a part of the selection.
-        # The last deletion: the first row, its text before and its revision after, and the
-        # removed items with their indices.
-        self._undo: tuple[ItemRow, str, int, list[tuple[Item, int]]] | None = None
         QApplication.instance().focusChanged.connect(self._focus_changed)
 
     # --- Setup ---------------------------------------------------------------
@@ -133,11 +126,8 @@ class SpanSelection(QObject):
         parts = self._ordered()
         if not parts or any(row.editor.isReadOnly() for row, _, _ in parts):
             return None
-        rows = self.rows()
         (first, start, _), (last, _, end) = parts[0], parts[-1]
-        before = first.editor.toPlainText()
         tail = last.editor.toPlainText()[end:]
-        gone = [(row.item, rows.index(row)) for row, _, _ in parts[1:]]
         self._shown.clear()
         self._anchor = self._head = None
         cursor = first.editor.textCursor()
@@ -146,7 +136,6 @@ class SpanSelection(QObject):
         cursor.insertText(tail)
         for row, _, _ in parts[1:]:
             self.remove(row)
-        self._undo = (first, before, first.editor.document().revision(), gone)
         first.editor.setFocus()
         self._set(first, (start, start))
         return first
@@ -165,21 +154,6 @@ class SpanSelection(QObject):
     def paste(self) -> None:
         """Replaces the selected text with the clipboard's text."""
         self.replace(QApplication.clipboard().text())
-
-    def _restore(self) -> bool:
-        """Undoes the last deletion if its first item is unchanged since; returns whether it did."""
-        undo, self._undo = self._undo, None
-        if undo is None:
-            return False
-        first, before, revision, gone = undo
-        if first not in self.rows() or first.editor.document().revision() != revision:
-            return False
-        cursor = QTextCursor(first.editor.document())
-        cursor.select(QTextCursor.Document)
-        cursor.insertText(before)
-        for item, index in gone:
-            self.insert(item, index)
-        return True
 
     # --- Events --------------------------------------------------------------
     def _row_of(self, widget: QWidget) -> ItemRow | None:
@@ -266,8 +240,6 @@ class SpanSelection(QObject):
         if row is None:
             return False
         key, mods = ev.key(), ev.modifiers()
-        if ev.matches(QKeySequence.Undo) and self._undo is not None:
-            return self._restore()
         if mods & Qt.ShiftModifier and not mods & (Qt.ControlModifier | Qt.AltModifier) and key in self._ARROWS:
             return self._extend(row, key)
         if not self.active():
