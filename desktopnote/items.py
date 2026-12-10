@@ -94,6 +94,8 @@ class AutoTextEdit(QTextEdit):
     Signals:
         textEdited: Emitted with the full plain text whenever the text changes.
         returnPressed: Emitted on Enter (without Shift) when ``submit_on_enter`` is set.
+        insertPressed: Emitted on Ctrl+Enter.
+        tabPressed: Emitted on Tab (True) or Shift+Tab (False).
         backspaceOnEmpty: Emitted when Backspace is pressed in an empty editor.
         escapePressed: Emitted when Escape is pressed.
         editRequested: Emitted on a double click while read-only.
@@ -101,6 +103,8 @@ class AutoTextEdit(QTextEdit):
 
     textEdited = Signal(str)
     returnPressed = Signal()
+    insertPressed = Signal()
+    tabPressed = Signal(bool)
     backspaceOnEmpty = Signal()
     escapePressed = Signal()
     editRequested = Signal()
@@ -163,8 +167,19 @@ class AutoTextEdit(QTextEdit):
             self.editRequested.emit()
         super().mouseDoubleClickEvent(e)
 
+    def event(self, e):
+        """Reports Tab and Shift+Tab while editing instead of moving the focus."""
+        if (e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Tab, Qt.Key_Backtab) and not self.isReadOnly()
+                and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier)):
+            self.tabPressed.emit(e.key() == Qt.Key_Tab and not e.modifiers() & Qt.ShiftModifier)
+            return True
+        return super().event(e)
+
     def keyPressEvent(self, e):
         key = e.key()
+        if key in (Qt.Key_Return, Qt.Key_Enter) and e.modifiers() & Qt.ControlModifier:
+            self.insertPressed.emit()
+            return
         if key in (Qt.Key_Return, Qt.Key_Enter) and self.submit_on_enter and not (e.modifiers() & Qt.ShiftModifier):
             self.returnPressed.emit()
             return
@@ -182,7 +197,7 @@ class TitleEdit(QLineEdit):
     """Optional one-line note title; read-only and unfocusable outside edit mode.
 
     Signals:
-        submitted: Emitted on Enter or Down to continue into the items.
+        submitted: Emitted on Enter, Tab or Down to continue into the items.
         escapePressed: Emitted when Escape is pressed.
         editRequested: Emitted on a double click while read-only.
     """
@@ -211,6 +226,13 @@ class TitleEdit(QLineEdit):
         self.setCursor(Qt.ArrowCursor if ro else Qt.IBeamCursor)
         if ro:
             self.deselect()
+
+    def event(self, e):
+        """Continues into the items on Tab, like Enter."""
+        if e.type() == QEvent.KeyPress and e.key() == Qt.Key_Tab and not self.isReadOnly() and not e.modifiers():
+            self.submitted.emit()
+            return True
+        return super().event(e)
 
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down):
@@ -358,6 +380,8 @@ class ItemRow(QWidget):
         changed: Emitted when the item's text, done state or due time changes.
         deleteRequested: Emitted with the row when its Delete pill is clicked.
         newItemAfter: Emitted with the row when Enter asks for a new item after it.
+        insertBelow: Emitted with the row on Ctrl+Enter.
+        tabbed: Emitted with the row and True on Tab, False on Shift+Tab.
         focusPrevious: Emitted with the row when Backspace is pressed in its empty editor.
         editRequested: Emitted when a double click asks to enter edit mode.
         finishEditing: Emitted when Escape asks to leave edit mode.
@@ -386,6 +410,8 @@ class ItemRow(QWidget):
     changed = Signal()
     deleteRequested = Signal(object)
     newItemAfter = Signal(object)
+    insertBelow = Signal(object)
+    tabbed = Signal(object, bool)
     focusPrevious = Signal(object)
     editRequested = Signal()
     finishEditing = Signal()
@@ -450,6 +476,8 @@ class ItemRow(QWidget):
         self.editor = AutoTextEdit(item.text, "", submit_on_enter=item.type != "text", parent=self)
         self.editor.textEdited.connect(self._on_text)
         self.editor.returnPressed.connect(lambda: self.newItemAfter.emit(self))
+        self.editor.insertPressed.connect(lambda: self.insertBelow.emit(self))
+        self.editor.tabPressed.connect(lambda forward: self.tabbed.emit(self, forward))
         self.editor.backspaceOnEmpty.connect(lambda: self.focusPrevious.emit(self))
         self.editor.editRequested.connect(self.editRequested)
         self.editor.escapePressed.connect(self.finishEditing)
@@ -681,12 +709,11 @@ class ItemRow(QWidget):
         self.lead.setStyleSheet(f"QToolButton{{padding:0;border-radius:{math.floor(radius)}px;}}")
 
     def focus_editor(self, at_end: bool = True) -> None:
-        """Focuses the editor, optionally moving the cursor to the end of the text."""
+        """Focuses the editor, moving the cursor to the end of the text, or else to its start."""
         self.editor.setFocus()
-        if at_end:
-            cursor = self.editor.textCursor()
-            cursor.movePosition(cursor.MoveOperation.End)
-            self.editor.setTextCursor(cursor)
+        cursor = self.editor.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End if at_end else cursor.MoveOperation.Start)
+        self.editor.setTextCursor(cursor)
 
     def refresh(self, now: datetime | None = None) -> None:
         """Updates icons, strike-through and the due label for the current state.

@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Keyboard shortcuts: `F2` or `Ctrl+E` starts or finishes editing, `Tab` and `Shift+Tab` move
+  between items (`Tab` on the last item adds one), and `Ctrl+Enter` adds an item below.
+
+### Fixed
+
+- An item could stay highlighted after scrolling, or after items were added or removed, while the
+  cursor stood still.
+
 ## [1.0.0rc7] - 2026-11-05
 
 ### Changed

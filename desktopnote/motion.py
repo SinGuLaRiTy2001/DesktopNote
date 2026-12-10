@@ -9,9 +9,10 @@ Windows drops a window's acrylic while its opacity is below 1, so the transition
 from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QElapsedTimer, QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QMouseEvent, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QApplication,
     QGraphicsBlurEffect,
     QGraphicsEffect,
     QGraphicsOpacityEffect,
@@ -734,6 +735,25 @@ class HoverFx(QObject):
             p.drawRoundedRect(QRectF(obj.rect()), radius, radius)
             p.end()
         return False
+
+    @staticmethod
+    def recheck(window: QWidget) -> None:
+        """Updates hover in window after its content moved under a still cursor.
+
+        Sends a mouse move at the cursor's position. Skipped until the cursor has entered the
+        window, while a button is held, and while another window covers the cursor.
+        """
+        handle = window.windowHandle()
+        pos = QCursor.pos()
+        if (handle is None or not window.isVisible() or not window.underMouse()
+                or QGuiApplication.mouseButtons() != Qt.NoButton):
+            return
+        target = QApplication.widgetAt(pos)
+        if target is None or target.window() is not window:
+            return
+        local = QPointF(handle.mapFromGlobal(pos))
+        move = QMouseEvent(QEvent.MouseMove, local, QPointF(pos), Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        QApplication.sendEvent(handle, move)
 
     @staticmethod
     def _to(b: QAbstractButton, target: float, duration: int) -> None:

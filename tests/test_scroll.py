@@ -14,6 +14,7 @@ from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from desktopnote import motion  # noqa: E402
 from desktopnote.controls import OverlayScrollBar  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
@@ -100,6 +101,18 @@ class SmoothScrollTest(unittest.TestCase):
         self.assert_glides(values, self.bar.maximum())
         bottom = row.mapTo(self.win.scroll.viewport(), QPoint(0, row.height())).y()
         self.assertLessEqual(bottom, self.win.scroll.viewport().height())
+
+    def test_scrolling_rechecks_hover(self):
+        checked = []
+        original = motion.HoverFx.recheck
+        motion.HoverFx.recheck = staticmethod(checked.append)
+        try:
+            _wheel(self.win.scroll.viewport(), -1)
+            self.record(OverlayScrollBar.SCROLL_MS + 100)
+        finally:
+            motion.HoverFx.recheck = staticmethod(original)
+        self.assertIn(self.win, checked, "rows moved under a still cursor must update their hover")
+        self.assertLess(len(checked), 30, "rechecks are coalesced")
 
 
 if __name__ == "__main__":

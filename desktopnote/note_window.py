@@ -7,7 +7,17 @@ from ctypes import wintypes
 from datetime import datetime
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QFont,
+    QKeySequence,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -505,6 +515,11 @@ class NoteWindow(GlassWindow):
         self.scroll_indicator = OverlayScrollBar(self.scroll, theme)
         self.reorder = RowReorder(self.scroll, self.content_lay, self.scroll_indicator)
         self.reorder.moved.connect(self._move_row)
+        # Rows moving under a still cursor (scrolling, rows added or removed) update hover.
+        self._hover_check = QTimer(self, singleShot=True, interval=0)
+        self._hover_check.timeout.connect(lambda: motion.HoverFx.recheck(self))
+        self.scroll.verticalScrollBar().valueChanged.connect(self._hover_check.start)
+        self.content.installEventFilter(self)
 
         self.sep = QFrame(self)
         self.sep.setObjectName("separator")
@@ -519,6 +534,8 @@ class NoteWindow(GlassWindow):
 
         for item in note.items:
             self._add_row(item)
+        for keys in ("F2", "Ctrl+E"):
+            QShortcut(QKeySequence(keys), self, self.toggle_editing)
 
         self.apply_theme(theme)
         self.setGeometry(note.x, note.y, note.w, note.h)
@@ -653,6 +670,8 @@ class NoteWindow(GlassWindow):
         row.changed.connect(self._touch)
         row.deleteRequested.connect(self._delete_row)
         row.newItemAfter.connect(self._new_after)
+        row.insertBelow.connect(self._insert_below)
+        row.tabbed.connect(self._tab_from)
         row.focusPrevious.connect(self._backspace_row)
         row.editRequested.connect(lambda: self.set_editing(True))
         row.finishEditing.connect(lambda: self.set_editing(False))
@@ -771,8 +790,50 @@ class NoteWindow(GlassWindow):
             self._remove_row(row)
             self.add_item("text", idx)
             return
-        kind = "todo" if row.item.type == "todo" else "text"
-        self.add_item(kind, idx + 1)
+        self.add_item(self._next_kind(row), idx + 1)
+
+    @staticmethod
+    def _next_kind(row: ItemRow) -> str:
+        """Returns the kind of item that continues after row: a to-do after a to-do, else text."""
+        return "todo" if row.item.type == "todo" else "text"
+
+    def _insert_below(self, row: ItemRow) -> None:
+        """Adds an item below row on Ctrl+Enter."""
+        self.add_item(self._next_kind(row), self.rows.index(row) + 1)
+
+    def _tab_from(self, row: ItemRow, forward: bool) -> None:
+        """Moves to the next item (Tab) or the previous one (Shift+Tab).
+
+        Tab on the last item adds one unless it is empty; Shift+Tab on the first goes to the title.
+        """
+        idx = self.rows.index(row) + (1 if forward else -1)
+        if 0 <= idx < len(self.rows):
+            self.rows[idx].focus_editor(at_end=not forward)
+            self.scroll_indicator.ensure_visible(self.rows[idx])
+        elif forward and row.item.text.strip():
+            self.add_item(self._next_kind(row))
+        elif not forward:
+            self.title_edit.setFocus()
+            self.title_edit.end(False)
+
+    def toggle_editing(self) -> None:
+        """Switches editing on or off from the keyboard (F2 or Ctrl+E).
+
+        Editing starts in the item that has the focus, else the one under the cursor, else the
+        first one; an empty note gets a text item.
+        """
+        if self.editing:
+            self.set_editing(False)
+            return
+        focused = next((row for row in self.rows if row.editor.hasFocus()), None)
+        under = next((row for row in self.rows if row.underMouse()), None)
+        self.set_editing(True)
+        if focused is not None:
+            focused.editor.setFocus()
+        elif under is not None or self.rows:
+            (under or self.rows[0]).focus_editor()
+        else:
+            self.add_item("text")
 
     def _backspace_row(self, row: ItemRow) -> None:
         """Removes an emptied row on Backspace and focuses the row before it."""
@@ -1164,6 +1225,12 @@ class NoteWindow(GlassWindow):
     def leaveEvent(self, e):
         self.unsetCursor()
         super().leaveEvent(e)
+
+    def eventFilter(self, obj, ev):
+        """Updates hover whenever the content's layout moves its rows."""
+        if obj is self.content and ev.type() in (QEvent.Resize, QEvent.LayoutRequest):
+            self._hover_check.start()
+        return super().eventFilter(obj, ev)
 
     def moveEvent(self, e):
         super().moveEvent(e)
