@@ -64,9 +64,12 @@ class OverlayScrollBar(QWidget):
     LINE_PX = 20  # One wheel line; a notch scrolls QApplication.wheelScrollLines() lines.
     VISIBLE_MARGIN = 12  # Room kept around a row that ensure_visible() brings into view.
     BOUNCE_PX = 32  # How far the content bounces at most; one notch takes it about 22 px.
-    BOUNCE_MS = 700  # How long one notch's bounce takes to settle.
-    BOUNCE_RATE = 10.0  # The spring's rate per second; the bounce peaks after 1 / rate.
-    BOUNCE_PUSH = 28.0 * BOUNCE_RATE * math.e  # Speed of one notch, in px/s, for a 28 px stretch.
+    BOUNCE_MS = 500  # How long one notch's bounce takes to settle.
+    BOUNCE_NOTCH_PX = 28.0  # How far one notch pulls the spring.
+    BOUNCE_PULL_PX = 48.0  # How far scrolling on pulls the spring at most.
+    BOUNCE_HOLD_MS = 120  # The spring lets go once the wheel has rested this long.
+    BOUNCE_OUT_RATE = 40.0  # The spring's rate per second while pulled out.
+    BOUNCE_BACK_RATE = 24.0  # The spring's rate per second on its way back.
 
     def __init__(self, area: QScrollArea, theme: Theme):
         """Attaches the indicator to ``area``, whose own vertical scroll bar should be off."""
@@ -82,6 +85,9 @@ class OverlayScrollBar(QWidget):
         self._bounce = 0.0  # The content's shift from its place while it bounces, in px.
         self._stretch = 0.0  # The spring's stretch, in px; the shift eases towards BOUNCE_PX.
         self._stretch_speed = 0.0  # In px/s.
+        self._pull = 0.0  # Where the wheel holds the spring, in px; 0 once it lets go.
+        self._release = QTimer(self, singleShot=True, interval=self.BOUNCE_HOLD_MS)
+        self._release.timeout.connect(self._let_go)
         self._bounce_clock = QElapsedTimer()
         self._bounce_timer = QTimer(self, interval=motion.display_frame_ms())
         self._bounce_timer.setTimerType(Qt.PreciseTimer)
@@ -201,6 +207,8 @@ class OverlayScrollBar(QWidget):
             top, end = heading <= 0, heading >= self.bar.maximum()
             if self.bar.maximum() > 0 and ((delta < 0 and top) or (delta > 0 and end)):
                 self._bounce_from(delta)
+            elif self._pull:
+                self._let_go()
             self.scroll_by(delta)
 
     def bouncing(self) -> bool:
@@ -208,27 +216,35 @@ class OverlayScrollBar(QWidget):
         return self._bounce_timer.isActive()
 
     def _bounce_from(self, delta: float) -> None:
-        """Pushes the content away from the edge that a scroll by delta runs into.
+        """Pulls the content away from the edge that a scroll by delta runs into.
 
-        The content hangs on a critically damped spring: each push adds speed, also while it is
-        still out, and it eases back to its place without swinging past it.
+        The content hangs on a critically damped spring. Wheel events pull it further out, less
+        and less the further it is; once the wheel rests for BOUNCE_HOLD_MS, the spring lets go
+        and the content returns to its place without swinging past it.
         """
         if not win_effects.animation_effects_on():
             return
-        push = min(1.0, abs(delta) / (2 * self.LINE_PX)) * self.BOUNCE_PUSH
-        self._stretch_speed -= math.copysign(push, delta)
+        pull = min(1.0, abs(delta) / (2 * self.LINE_PX)) * self.BOUNCE_NOTCH_PX
+        self._pull = -math.copysign(min(self.BOUNCE_PULL_PX, abs(self._pull) + pull), delta)
+        self._release.start()
         if not self.bouncing():
             self._bounce_clock.start()
             self._bounce_timer.start()
 
+    def _let_go(self) -> None:
+        """Lets the spring take the content back to its place."""
+        self._release.stop()
+        self._pull = 0.0
+
     def _bounce_step(self) -> None:
         """Moves the spring on to the current time and shifts the content with it."""
         t = self._bounce_clock.restart() / 1000.0
-        w, x, v = self.BOUNCE_RATE, self._stretch, self._stretch_speed
+        w = self.BOUNCE_OUT_RATE if self._pull else self.BOUNCE_BACK_RATE
+        x, v = self._stretch - self._pull, self._stretch_speed
         decay = math.exp(-w * t)
-        self._stretch = (x + (v + w * x) * t) * decay
+        self._stretch = self._pull + (x + (v + w * x) * t) * decay
         self._stretch_speed = (v - w * (v + w * x) * t) * decay
-        if abs(self._stretch) < 0.3 and abs(self._stretch_speed) < 10.0:
+        if not self._pull and abs(self._stretch) < 0.3 and abs(self._stretch_speed) < 10.0:
             self._stretch = self._stretch_speed = 0.0
             self._bounce_timer.stop()
         # The shift gives way more and more as it nears BOUNCE_PX, like a rubber band.

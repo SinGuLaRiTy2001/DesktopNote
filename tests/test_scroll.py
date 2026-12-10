@@ -141,6 +141,19 @@ class SmoothScrollTest(unittest.TestCase):
         self.assertEqual(shifts[-1], 0)
         self.assertEqual(self.bar.value(), self.bar.maximum())
 
+    def test_scrolling_on_at_the_top_holds_without_shaking(self):
+        shifts, clock = [], QElapsedTimer()
+        clock.start()
+        while clock.elapsed() < 500:
+            _wheel(self.win.scroll.viewport(), 1)
+            QTest.qWait(15)
+            if clock.elapsed() > 200:
+                shifts.append(self.win.content.y() + self.bar.value())
+        self.assertGreater(min(shifts), 0)
+        self.assertLessEqual(max(shifts) - min(shifts), 1, "the content holds still while the wheel goes on")
+        settled = self.content_shifts(OverlayScrollBar.BOUNCE_MS + 100)
+        self.assertEqual(settled[-1], 0, "and returns once the wheel rests")
+
     def test_no_bounce_without_animation_effects(self):
         win_effects.animation_effects_on = lambda: False
         _wheel(self.win.scroll.viewport(), 2)
