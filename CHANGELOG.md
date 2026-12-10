@@ -31,6 +31,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - An item could stay highlighted after scrolling, or after items were added or removed, while the
   cursor stood still.
+- An item's **×** sat above or below its text at the smallest and largest text sizes.
 
 ## [1.0.0rc7] - 2026-11-05
 
