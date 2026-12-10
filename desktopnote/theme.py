@@ -340,10 +340,7 @@ def note_qss(t: Theme) -> str:
         selection-background-color: {t.selection}; selection-color: {t.text};
         placeholder-text-color: {t.secondary}; }}
     QTextEdit[dim="true"] {{ color: {t.secondary}; }}  /* Done to-dos and reminders. */
-    QLineEdit#title {{
-        border: none; background: transparent; color: {t.text}; padding: 3px 0 5px 6px;
-        selection-background-color: {t.selection}; selection-color: {t.text}; placeholder-text-color: {t.secondary};
-    }}
+    QTextEdit#title {{ padding: 2px 0 4px 6px; }}
     QToolButton {{ border: none; border-radius: {CONTROL_RADIUS}px; padding: 4px; background: transparent; }}
     QToolButton:pressed {{ background: {t.pressed}; }}
     /* font: ItemRow.set_text_scale */

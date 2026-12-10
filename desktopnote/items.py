@@ -29,6 +29,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QTextCursor,
     QTextOption,
 )
 from PySide6.QtWidgets import (
@@ -37,7 +38,6 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect,
     QHBoxLayout,
-    QLineEdit,
     QSizePolicy,
     QTextEdit,
     QToolButton,
@@ -199,29 +199,23 @@ class AutoTextEdit(QTextEdit):
 
 
 # --- Title -------------------------------------------------------------------
-class TitleEdit(QLineEdit):
-    """Optional one-line note title; read-only and unfocusable outside edit mode.
+class TitleEdit(AutoTextEdit):
+    """The note's optional title: one paragraph that wraps; read-only and unfocusable outside edit mode.
+
+    Its height eases to fit the text as lines are added or removed.
 
     Signals:
-        submitted: Emitted on Enter, Tab or Down to continue into the items.
-        escapePressed: Emitted when Escape is pressed.
-        editRequested: Emitted on a double click while read-only.
-        menuRequested: Emitted with the title and the global position on a right-click.
+        submitted: Emitted on Enter, Tab, or Down on the last line, to continue into the items.
     """
 
     submitted = Signal()
-    escapePressed = Signal()
-    editRequested = Signal()
-    menuRequested = Signal(object, QPoint)
-
-    def contextMenuEvent(self, e):
-        if not self.isReadOnly():
-            self.menuRequested.emit(self, e.globalPos())
 
     def __init__(self, text: str = "", parent=None):
-        super().__init__(text, parent)
+        super().__init__(text, submit_on_enter=True, parent=parent)
         self.setObjectName("title")
-        self.setFrame(False)
+        self._height_tween: motion.Tween | None = None
+        self.returnPressed.connect(self.submitted)
+        self.tabPressed.connect(lambda forward: forward and self.submitted.emit())
         self.set_text_scale(1.0)
 
     def set_text_scale(self, scale: float) -> None:
@@ -235,31 +229,55 @@ class TitleEdit(QLineEdit):
         """Switches read-only mode; a read-only title takes no focus and clears its selection."""
         super().setReadOnly(ro)
         self.setFocusPolicy(Qt.NoFocus if ro else Qt.StrongFocus)
-        self.setCursor(Qt.ArrowCursor if ro else Qt.IBeamCursor)
         if ro:
-            self.deselect()
+            cursor = self.textCursor()
+            cursor.clearSelection()
+            self.setTextCursor(cursor)
 
-    def event(self, e):
-        """Continues into the items on Tab, like Enter."""
-        if e.type() == QEvent.KeyPress and e.key() == Qt.Key_Tab and not self.isReadOnly() and not e.modifiers():
-            self.submitted.emit()
-            return True
-        return super().event(e)
+    def move_to_end(self) -> None:
+        """Puts the caret after the last character."""
+        self.moveCursor(QTextCursor.End)
+
+    def contextMenuEvent(self, e):
+        if not self.isReadOnly():
+            super().contextMenuEvent(e)
 
     def keyPressEvent(self, e):
-        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down):
+        """Continues into the items on Shift+Enter, and on Down from the last line."""
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and not e.modifiers() & Qt.ControlModifier:
             self.submitted.emit()
             return
-        if e.key() == Qt.Key_Escape:
-            self.escapePressed.emit()
+        if e.key() == Qt.Key_Down and not self.textCursor().movePosition(QTextCursor.Down):
+            self.submitted.emit()
             return
         super().keyPressEvent(e)
 
-    def mouseDoubleClickEvent(self, e):
-        if self.isReadOnly():
-            self.editRequested.emit()
+    def insertFromMimeData(self, source):
+        """Pastes text as one line."""
+        self.insertPlainText(" ".join(source.text().split()))
+
+    def _fit_height(self, *_):
+        """Eases the height to fit the text and the padding, once the note is on screen."""
+        doc_h = self.document().size().height()
+        line_h = self.fontMetrics().lineSpacing() + 2 * self.document().documentMargin()
+        h = math.ceil(max(doc_h, line_h)) + self.height() - self.viewport().height()
+        tween = getattr(self, "_height_tween", None)
+        target = getattr(self, "_height_target", self.height())
+        if h == target:
             return
-        super().mouseDoubleClickEvent(e)
+        self._height_target = h
+        if tween is not None:
+            tween.stop()
+        if not self.window().isVisible():
+            self.setFixedHeight(h)
+            return
+        start = self.height()
+
+        def step(v: float) -> None:
+            self.setFixedHeight(round(start + (h - start) * v))
+
+        self._height_tween = motion.Tween(self, motion.ITEM_IN_MS, step)
+        self._height_tween.start()
 
 
 # --- Item rows ---------------------------------------------------------------

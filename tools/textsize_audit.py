@@ -108,7 +108,7 @@ def main() -> int:
         win, empty = list(app.windows.values())
         win.set_editing(True)
         QTest.mouseClick(win.title_edit, Qt.LeftButton)
-        win.title_edit.end(False)
+        win.title_edit.move_to_end()
         QTest.keyClicks(win.title_edit, " x")  # Real typing can bake a font size into the text.
         for row in win.rows:
             row.editor.setFocus()

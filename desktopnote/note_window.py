@@ -16,6 +16,8 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPixmap,
+    QRegion,
     QShortcut,
     QTextCursor,
 )
@@ -271,6 +273,51 @@ def glass_menu(theme: Theme, parent: QWidget) -> QMenu:
     return menu
 
 
+class _HeaderGlass(QWidget):
+    """Frosted glass behind a note's top bar and title: rows scrolled up out of view show through it, blurred.
+
+    It covers the area above the scroll area. While the note is scrolled, the rows just above the
+    view are drawn here blurred, as if they had slid under the header, and a hairline eases in
+    along its bottom edge.
+    """
+
+    BLUR = 14  # Blur radius in px.
+    OPACITY = 0.4  # How strongly the blurred rows show.
+    LINE_IN = 12  # Px of scrolling over which the hairline eases in.
+
+    def __init__(self, note: NoteWindow):
+        super().__init__(note.body)
+        self.note = note
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def place(self) -> None:
+        """Covers the body from its top to the scroll area, behind the top bar and the title."""
+        self.setGeometry(0, 0, self.note.body.width(), self.note.scroll.y())
+        self.lower()
+        self.update()
+
+    def paintEvent(self, _):
+        note = self.note
+        value = note.scroll.verticalScrollBar().value()
+        if value <= 0 or self.height() <= 0:
+            return
+        scroll, content = note.scroll, note.content
+        pad = 2 * self.BLUR  # Margin rendered around the area and cut off after blurring.
+        height = self.height() + pad
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(round(scroll.width() * dpr), round((height + pad) * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        top = value - self.height() - pad  # The content's y at the pixmap's top.
+        source = QRect(0, max(0, top), content.width(), value + pad - max(0, top))
+        content.render(pm, QPoint(0, source.y() - top), QRegion(source), QWidget.DrawChildren)
+        p = QPainter(self)
+        p.setOpacity(self.OPACITY)
+        p.drawPixmap(QPoint(scroll.x(), -pad), motion.blur(pm, self.BLUR))
+        p.setOpacity(min(1.0, value / self.LINE_IN))
+        p.fillRect(QRect(scroll.x(), self.height() - 1, scroll.width(), 1), css_color(note.theme.separator))
+
+
 class _ModeSlot(QWidget):
     """The pencil and Done in one place: the pencil's background stretches into Done's.
 
@@ -489,7 +536,11 @@ class NoteWindow(GlassWindow):
         self.title_edit.escapePressed.connect(lambda: self.set_editing(False))
         self.title_edit.editRequested.connect(lambda: self._edit_title())
         self.title_edit.menuRequested.connect(self._show_edit_menu)
-        root.addWidget(self.title_edit)
+        self.title_box = QWidget(self)  # Folds in and out; the title inside eases its own height.
+        title_lay = QVBoxLayout(self.title_box)
+        title_lay.setContentsMargins(0, 0, 0, 0)
+        title_lay.addWidget(self.title_edit)
+        root.addWidget(self.title_box)
 
         # Scrollable content.
         self.scroll = QScrollArea(self)
@@ -528,6 +579,9 @@ class NoteWindow(GlassWindow):
         self.scroll.setWidget(self.content)
         root.addWidget(self.scroll, 1)
         self.scroll_indicator = OverlayScrollBar(self.scroll, theme)
+        self.header_glass = _HeaderGlass(self)
+        self.scroll.installEventFilter(self)
+        self.scroll.verticalScrollBar().valueChanged.connect(self.header_glass.update)
         self.reorder = RowReorder(self.scroll, self.content_lay, self.scroll_indicator)
         self.reorder.moved.connect(self._move_row)
         self.span = SpanSelection(lambda: self.rows, self)
@@ -554,6 +608,9 @@ class NoteWindow(GlassWindow):
         self.search_bar.stepped.connect(self._step_match)
         self.search_bar.scopeChanged.connect(lambda _all: self._search(keep=False))
         self.search_bar.closed.connect(self.close_search)
+        field = self.search_bar.field
+        field.setContextMenuPolicy(Qt.CustomContextMenu)
+        field.customContextMenuRequested.connect(lambda pos: self._show_edit_menu(field, field.mapToGlobal(pos)))
         self.bottom.addWidget(self.search_bar)
         root.addWidget(self.bottom)
         self.notes_source = lambda: [self.note]  # All notes, for searching them; set by the app.
@@ -942,7 +999,7 @@ class NoteWindow(GlassWindow):
             self.add_item(self._next_kind(row))
         elif not forward:
             self.title_edit.setFocus()
-            self.title_edit.end(False)
+            self.title_edit.move_to_end()
 
     def toggle_editing(self) -> None:
         """Switches editing on or off from the keyboard (F2 or Ctrl+E).
@@ -1007,7 +1064,7 @@ class NoteWindow(GlassWindow):
         for row in self.rows:
             row.set_editing(editing)
         self.title_edit.setReadOnly(not editing)
-        motion.fold(self.title_edit, editing or bool(self.note.title.strip()), motion.MODE_MS)
+        motion.fold(self.title_box, editing or bool(self.note.title.strip()), motion.MODE_MS)
         self.hint.setVisible(not self.rows)
         self._ease_mode(1.0 if editing else 0.0)
         if not editing and self.focusWidget():
@@ -1233,7 +1290,7 @@ class NoteWindow(GlassWindow):
             text, selected, can_paste = editor.toPlainText(), editor.textCursor().hasSelection(), editor.canPaste()
         else:
             text, selected, can_paste = editor.text(), editor.hasSelectedText(), bool(QApplication.clipboard().text())
-        target = self.span if self.span.active() and isinstance(editor, QTextEdit) else editor
+        target = self.span if self.span.active() and editor is not self.title_edit else editor
         menu = glass_menu(theme, self)
         menu.aboutToHide.connect(menu.deleteLater)
         entries = [("cut", "edit.cut", target.cut, writable and selected),
@@ -1509,6 +1566,9 @@ class NoteWindow(GlassWindow):
         """Updates hover whenever the content's layout moves its rows; lets Ctrl+Z undo a deletion."""
         if obj is self.content and ev.type() in (QEvent.Resize, QEvent.LayoutRequest):
             self._hover_check.start()
+            self.header_glass.update()
+        elif obj is self.scroll and ev.type() in (QEvent.Move, QEvent.Resize):
+            self.header_glass.place()
         elif (ev.type() == QEvent.ShortcutOverride and self._undo_key.isEnabled()
               and ev.matches(QKeySequence.Undo)):
             ev.ignore()  # The editor's own undo gives way while the undo bar shows.
