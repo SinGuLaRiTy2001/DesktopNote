@@ -1,4 +1,4 @@
-"""Keyboard tests: Tab moves between items, Ctrl+Enter adds one, F2 and Ctrl+E switch editing.
+"""Keyboard tests: Tab moves between items, Ctrl+Enter adds one, Ctrl+E switches editing.
 
 Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
@@ -69,8 +69,8 @@ class KeyboardTest(unittest.TestCase):
         self.assertEqual([r.item.text for r in self.win.rows], ["Alpha", "", "Beta"], "no line break typed")
         self.assertTrue(self.editor(1).hasFocus())
 
-    def test_f2_and_ctrl_e_switch_editing(self):
-        QTest.keyClick(self.win, Qt.Key_F2)
+    def test_ctrl_e_switches_editing(self):
+        QTest.keyClick(self.win, Qt.Key_E, Qt.ControlModifier)
         self.assertTrue(self.win.editing)
         self.assertTrue(any(r.editor.hasFocus() for r in self.win.rows), "an item takes the focus")
         QTest.keyClick(self.win.focusWidget(), Qt.Key_E, Qt.ControlModifier)

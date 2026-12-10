@@ -623,8 +623,7 @@ class NoteWindow(GlassWindow):
 
         for item in note.items:
             self._add_row(item)
-        for keys in ("F2", "Ctrl+E"):
-            QShortcut(QKeySequence(keys), self, self.toggle_editing)
+        QShortcut(QKeySequence("Ctrl+E"), self, self.toggle_editing)
         QShortcut(QKeySequence.Undo, self, self.undo)
         QShortcut(QKeySequence.Redo, self, self.redo)
         QShortcut(QKeySequence.Find, self, self.open_search)
@@ -1081,7 +1080,7 @@ class NoteWindow(GlassWindow):
             self.title_edit.move_to_end()
 
     def toggle_editing(self) -> None:
-        """Switches editing on or off from the keyboard (F2 or Ctrl+E).
+        """Switches editing on or off from the keyboard (Ctrl+E).
 
         Editing starts in the item that has the focus, else the one under the cursor, else the
         first one; an empty note gets a text item.

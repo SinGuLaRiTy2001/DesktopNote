@@ -7,7 +7,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Keyboard shortcuts: `F2` or `Ctrl+E` starts or finishes editing, `Tab` and `Shift+Tab` move
+- Keyboard shortcuts: `Ctrl+E` starts or finishes editing, `Tab` and `Shift+Tab` move
   between items (`Tab` on the last item adds one), and `Ctrl+Enter` adds an item below.
 - A right-click on text opens a menu to cut, copy, paste and select all.
 - Text can be selected across items, by dragging or with `Shift` and the arrow keys. Deleting it

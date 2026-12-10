@@ -134,7 +134,7 @@ the pencil at the bottom right, to edit it; tap **Done** or press `Esc` to finis
 **Add Time** to give a reminder its date and time. To delete an item, hover over it and hold the
 **×** until its ring closes; **Undo** in the bottom bar (or `Ctrl+Z`) brings it back.
 
-**Keyboard.** `F2` or `Ctrl+E` starts or finishes editing. `Tab` and `Shift+Tab` move to the next
+**Keyboard.** `Ctrl+E` starts or finishes editing. `Tab` and `Shift+Tab` move to the next
 and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item below. Drag, or hold
 `Shift` and use the arrow keys, to select text across items; right-click it to cut, copy or paste.
 `Ctrl+Z` and `Ctrl+Y` undo and redo any change in the note.

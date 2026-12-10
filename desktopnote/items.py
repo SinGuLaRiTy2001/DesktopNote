@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QSizePolicy,
+    QSpacerItem,
     QTextEdit,
     QToolButton,
     QVBoxLayout,
@@ -288,9 +289,13 @@ class HoldDeleteButton(QToolButton):
     The ring grows at an even pace with the hold. Letting go, moving off the button or cancel()
     before it closes eases the ring back.
 
+    The ×, the ring and the hover circle (HoverFx, the button's full size) share the button's
+    centre; the ring sits midway between the ×'s disc and the hover circle's edge.
+
     Attributes:
         theme: The theme used for drawing.
         progress: How far the ring has closed, 0..1.
+        glyph: Size of the × in px; it is drawn on a 24 px grid, like the icons in icons.py.
 
     Signals:
         held: Emitted once the ring has closed.
@@ -298,7 +303,7 @@ class HoldDeleteButton(QToolButton):
 
     HOLD_MS = 1200
     RETURN_MS = 180
-    RING_WIDTH = 2.0
+    RING_WIDTH = 1.5
 
     held = Signal()
 
@@ -306,6 +311,7 @@ class HoldDeleteButton(QToolButton):
         super().__init__(parent)
         self.theme = theme
         self.progress = 0.0
+        self.glyph = 15
         self._tween: motion.Tween | None = None
 
     def _run(self, target: float, duration: int, easing, on_done=None) -> None:
@@ -352,16 +358,25 @@ class HoldDeleteButton(QToolButton):
             self._tween.stop()
         self.progress = 0.0
 
-    def paintEvent(self, e):
-        """Paints the × and, while held, the ring around it."""
-        super().paintEvent(e)
-        if self.progress <= 0.0:
-            return
+    def paintEvent(self, _):
+        """Paints the × and, while held, the ring around it, all on the button's centre."""
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        centre = QRectF(self.rect()).center()
+        unit = self.glyph / 24  # The icon grid: a disc of radius 9, a cross 6 wide, strokes 2 thick.
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self.theme.tertiary))
+        p.drawEllipse(centre, 9 * unit, 9 * unit)
+        p.setPen(QPen(QColor("#fff"), 2 * unit, Qt.SolidLine, Qt.RoundCap))
+        arm = 3 * unit
+        p.drawLine(centre + QPointF(-arm, -arm), centre + QPointF(arm, arm))
+        p.drawLine(centre + QPointF(arm, -arm), centre + QPointF(-arm, arm))
+        if self.progress <= 0.0:
+            return
+        radius = (9 * unit + min(self.width(), self.height()) / 2) / 2
         p.setPen(QPen(QColor(self.theme.red), self.RING_WIDTH, Qt.SolidLine, Qt.RoundCap))
-        inset = self.RING_WIDTH / 2 + 0.5
-        p.drawArc(QRectF(self.rect()).adjusted(inset, inset, -inset, -inset), 90 * 16,
+        p.setBrush(Qt.NoBrush)
+        p.drawArc(QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius), 90 * 16,
                   -round(self.progress * 360 * 16))
 
 
@@ -499,21 +514,21 @@ class ItemRow(QWidget):
 
         self.del_btn = HoldDeleteButton(theme, self)
         self.del_btn.setFixedSize(22, 22)
-        self.del_btn.setIconSize(QSize(self.DEL_ICON, self.DEL_ICON))
+        self.del_btn.glyph = self.DEL_ICON
         self.del_btn.setCursor(Qt.PointingHandCursor)
         self.del_btn.setProperty("hoverRadius", 11)
         self.del_btn.setStyleSheet(
             "QToolButton{padding:0;border-radius:11px;} QToolButton:hover{background:transparent;}")
         self.del_btn.held.connect(self._held)
-        row.addWidget(self.del_btn, 0, Qt.AlignTop)
+        # The layout keeps the button's room; the button is placed in it by _place_delete.
+        self._del_slot = QSpacerItem(self.del_btn.width(), self.del_btn.height(), QSizePolicy.Fixed,
+                                     QSizePolicy.Fixed)
+        row.addItem(self._del_slot)
+        self._del_dy = 0  # How far the button sits below the slot's top, following the text size.
         self._del_fx = QGraphicsOpacityEffect(self.del_btn)  # Fades with the row highlight.
         self._del_fx.setOpacity(0.0)
         self.del_btn.setGraphicsEffect(self._del_fx)
         self.del_btn.setVisible(False)
-        # Keeps the layout stable while the delete button is hidden.
-        policy = self.del_btn.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self.del_btn.setSizePolicy(policy)
 
         self.apply_theme(theme)
         self.set_editing(False)
@@ -530,8 +545,8 @@ class ItemRow(QWidget):
     def apply_theme(self, theme: Theme) -> None:
         """Switches the row to ``theme`` and redraws its icons."""
         self.theme = theme
-        self.del_btn.setIcon(icons.icon("xmark_circle", theme.tertiary, self.DEL_ICON))
         self.del_btn.theme = theme
+        self.del_btn.update()
         self.refresh()
 
     def set_editing(self, editing: bool) -> None:
@@ -608,6 +623,15 @@ class ItemRow(QWidget):
         self._del_fx.setOpacity(level)
         self.del_btn.setVisible(level > 0.0)
 
+    def _place_delete(self) -> None:
+        """Puts the delete button in its slot, its centre on the first line's capitals."""
+        slot = self._del_slot.geometry()
+        self.del_btn.move(slot.x(), max(0, slot.y() + self._del_dy))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place_delete()
+
     def _visible_level(self) -> float:
         """Returns how visible the × is: hover, edit, not lifted."""
         return self._hover * self._edit_level * (1.0 - self._lift)
@@ -630,6 +654,10 @@ class ItemRow(QWidget):
         font.setPointSizeF(BODY_PT * scale)
         self.editor.setFont(font)
         k = 1 + (scale - 1) * self.ICON_FOLLOW
+        mid = lambda fm: fm.ascent() - fm.capHeight() / 2  # noqa: E731
+        # The × centres on the first line's capitals.
+        self._del_dy = round(mid(QFontMetricsF(font)) - mid(QFontMetricsF(base)))
+        self._place_delete()
         self._icon_px = round(self.ICON * k)
         self._due_icon_px = round(self.DUE_ICON * k)
         if self.due_btn is not None:
@@ -642,7 +670,6 @@ class ItemRow(QWidget):
         if self.lead is not None:
             # The icon centres on the first line's capitals: their middle (ascent - cap / 2)
             # moves down as the text grows, so the top-aligned lead grows by twice that.
-            mid = lambda fm: fm.ascent() - fm.capHeight() / 2  # noqa: E731
             h = round(self.LEAD_H + 2 * (mid(QFontMetricsF(font)) - mid(QFontMetricsF(base))))
             if (h - self._icon_px) % 2:  # An odd leftover would put the icon on a half pixel.
                 self._icon_px += 1

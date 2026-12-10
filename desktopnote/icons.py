@@ -50,10 +50,6 @@ _PATHS: dict[str, str] = {
         f'<path {_STROKE} d="M4.5 6.5h15M9.5 6.5V4.8c0-.7.5-1.3 1.3-1.3h2.4c.8 0 1.3.6 1.3 1.3v1.7'
         f'M6.5 6.5l.9 12.3c.1 1 .9 1.7 1.9 1.7h5.4c1 0 1.8-.7 1.9-1.7l.9-12.3M10 10.5v6M14 10.5v6"/>'
     ),
-    "xmark_circle": (
-        '<circle cx="12" cy="12" r="9" fill="{c}"/>'
-        '<path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" d="M9 9l6 6M15 9l-6 6"/>'
-    ),
     "pin": (
         f'<path {_STROKE} d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11v-1.5L10 9z"/><path {_STROKE} d="M12 14v6.5"/>'
     ),
