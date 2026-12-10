@@ -15,6 +15,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- An item is deleted by holding its **×** until a ring closes around it, instead of clicking
+  **×** and then **Delete**. **Undo** in the bottom bar, or `Ctrl+Z`, brings it back.
 - Selected text is highlighted in grey instead of blue, and a selection left in another item
   clears.
 

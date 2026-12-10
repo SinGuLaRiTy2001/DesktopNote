@@ -1,4 +1,4 @@
-"""Item delete tests: deleting an item takes two clicks, × and then Delete.
+"""Item delete tests: holding × deletes an item, and the undo bar brings it back.
 
 Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
@@ -9,11 +9,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from desktopnote.items import HoldDeleteButton  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
 from desktopnote.theme import LIGHT  # noqa: E402
@@ -21,13 +21,15 @@ from desktopnote.theme import LIGHT  # noqa: E402
 _app = QApplication.instance() or QApplication(sys.argv)
 _app.setQuitOnLastWindowClosed(False)
 
+HOLD = HoldDeleteButton.HOLD_MS
+
 
 class ItemDeleteTest(unittest.TestCase):
-    """One click on × stretches it into the Delete pill; the pill deletes; it shrinks back on its own."""
+    """Holding × for HOLD_MS deletes; letting go early does not; Undo restores in place."""
 
     def setUp(self):
-        items = [Item(type="todo", text="A"), Item(type="todo", text="B")]
-        self.win = NoteWindow(Note(w=280, h=240, items=items), LIGHT, 60, 1.0)
+        items = [Item(type="todo", text="A"), Item(type="todo", text="B"), Item(type="text", text="C")]
+        self.win = NoteWindow(Note(w=280, h=260, items=items), LIGHT, 60, 1.0)
         self.win.show()
         self.win.set_editing(True)
         QTest.qWait(300)
@@ -41,29 +43,38 @@ class ItemDeleteTest(unittest.TestCase):
         self.win.close()
         self.win.deleteLater()
 
-    def arm(self):
+    def texts(self):
+        return [item.text for item in self.win.note.items]
+
+    def hold(self, row, ms):
+        button = row.del_btn
+        QTest.mousePress(button, Qt.LeftButton, Qt.NoModifier, QPoint(11, 11))
+        QTest.qWait(ms)
+        return button
+
+    def test_a_click_does_not_delete(self):
         QTest.mouseClick(self.row.del_btn, Qt.LeftButton)
-        QTest.qWait(self.row.CONFIRM_IN_MS + 150)
-
-    def test_one_click_only_arms(self):
-        self.arm()
+        QTest.qWait(HOLD + 150)
         self.assertEqual(self.deleted, [])
-        self.assertTrue(self.row.del_confirm.isVisible())
-        self.assertEqual(self.row._armed, 1.0)
+        self.assertEqual(self.row.del_btn.progress, 0.0)
 
-    def test_the_pill_deletes(self):
-        self.arm()
-        QTest.qWait(QApplication.doubleClickInterval())
-        QTest.mouseClick(self.row.del_confirm, Qt.LeftButton)
+    def test_the_ring_follows_the_hold(self):
+        button = self.hold(self.row, HOLD // 2)
+        self.assertGreater(button.progress, 0.3)
+        self.assertLess(button.progress, 0.7)
+        QTest.mouseRelease(button, Qt.LeftButton, Qt.NoModifier, QPoint(11, 11))
+        QTest.qWait(HoldDeleteButton.RETURN_MS + 100)
+        self.assertEqual(button.progress, 0.0, "it eases back")
+        self.assertEqual(self.deleted, [])
+
+    def test_holding_deletes(self):
+        self.hold(self.row, HOLD + 150)
         self.assertEqual(self.deleted, [self.row])
+        self.assertEqual(self.texts(), ["B", "C"])
 
     def test_a_deleted_item_fades_under_the_rows_below(self):
-        self.arm()
-        QTest.qWait(QApplication.doubleClickInterval())
         x, height = self.row.x(), self.row.height()
-        QTest.mouseClick(self.row.del_confirm, Qt.LeftButton)
-        self.assertEqual([item.text for item in self.win.note.items], ["B"])
-        QTest.qWait(140)
+        self.hold(self.row, HOLD + 140)
         self.assertLess(self.row.graphicsEffect().opacity(), 1.0, "it fades")
         self.assertLess(self.row.maximumHeight(), height, "the rows below move up over it")
         self.assertEqual(self.row.x(), x, "it does not slide sideways")
@@ -76,47 +87,36 @@ class ItemDeleteTest(unittest.TestCase):
         QTest.qWait(140)
         self.assertLess(self.row.graphicsEffect().opacity(), 1.0, "it fades like a deletion by hand")
 
-    def test_a_double_click_on_the_x_does_not_delete(self):
-        QTest.mouseClick(self.row.del_btn, Qt.LeftButton)
-        QTest.qWait(60)
-        # Windows delivers the second click of a double click as a double-click press, here on
-        # the Delete pill that has just appeared under the pointer.
-        box = self.row.del_confirm
-        at = QPointF(box.rect().center())
-        for kind, held in ((QEvent.MouseButtonDblClick, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton)):
-            event = QMouseEvent(kind, at, QPointF(box.mapToGlobal(at)), Qt.LeftButton, held, Qt.NoModifier)
-            QApplication.sendEvent(box, event)
-        self.assertEqual(self.deleted, [])
+    def test_undo_restores_the_latest_deletion_in_place(self):
+        self.hold(self.row, HOLD + 150)
+        self.hold(self.win.rows[1], HOLD + 150)
+        self.assertEqual(self.texts(), ["B"])
+        self.assertTrue(self.win.undo_bar.isVisible())
+        QTest.mouseClick(self.win.btn_undo, Qt.LeftButton)
+        self.assertEqual(self.texts(), ["B", "C"])
+        QTest.mouseClick(self.win.btn_undo, Qt.LeftButton)
+        self.assertEqual(self.texts(), ["A", "B", "C"])
+        QTest.qWait(400)
+        self.assertFalse(self.win.undo_bar.isVisible(), "it goes once nothing is left to undo")
 
-    def test_a_quick_deliberate_second_click_deletes(self):
-        QTest.mouseClick(self.row.del_btn, Qt.LeftButton)
-        QTest.qWait(80)  # Well inside the double-click time, but a separate click.
-        QTest.mouseClick(self.row.del_confirm, Qt.LeftButton)
-        self.assertEqual(self.deleted, [self.row])
+    def test_ctrl_z_undoes_while_the_bar_shows(self):
+        self.win.rows[1].focus_editor()
+        self.hold(self.row, HOLD + 150)
+        QTest.keyClick(QApplication.focusWidget() or self.win, Qt.Key_Z, Qt.ControlModifier)
+        self.assertEqual(self.texts(), ["A", "B", "C"])
 
-    def test_it_turns_back_after_a_while(self):
-        self.row._disarm.setInterval(300)
-        self.arm()
-        QTest.qWait(300 + self.row.CONFIRM_OUT_MS + 150)
-        self.assertFalse(self.row.del_confirm.isVisible())
-        self.assertEqual(self.deleted, [])
+    def test_the_bar_goes_after_a_while(self):
+        self.win._undo_timer.setInterval(200)
+        self.hold(self.row, HOLD + 150)
+        QTest.qWait(200 + 300)
+        self.assertFalse(self.win.undo_bar.isVisible())
+        self.assertEqual(self.win._deleted, [])
 
-    def test_leaving_edit_mode_turns_it_back(self):
-        self.arm()
+    def test_leaving_edit_mode_drops_the_bar(self):
+        self.hold(self.row, HOLD + 150)
         self.win.set_editing(False)
-        QTest.qWait(self.row.CONFIRM_OUT_MS + 150)
-        self.assertFalse(self.row.del_confirm.isVisible())
-
-    def test_the_pill_fits_the_row_at_every_text_size(self):
-        for scale in (0.85, 1.0, 1.3):
-            with self.subTest(scale=scale):
-                self.win.set_text_scale(scale)
-                self.arm()
-                box, row = self.row.del_confirm.geometry(), self.row.rect()
-                self.assertTrue(row.contains(box), f"{box} outside {row}")
-                self.assertGreaterEqual(box.width(), self.row.del_confirm.sizeHint().width())
-                self.row._set_armed(False)
-                QTest.qWait(self.row.CONFIRM_OUT_MS + 100)
+        QTest.qWait(300)
+        self.assertFalse(self.win.undo_bar.isVisible())
 
 
 if __name__ == "__main__":

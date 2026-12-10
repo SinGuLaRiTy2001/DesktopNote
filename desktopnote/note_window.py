@@ -406,6 +406,7 @@ class NoteWindow(GlassWindow):
 
     MODE_STAGGER = 0.2  # Share of the mode switch by which each add button follows the one before.
     MODE_RISE = 6  # Px the add buttons rise into place as they fade in.
+    UNDO_MS = 5000  # How long the undo bar shows after an item is deleted.
 
     changed = Signal()
     newNoteRequested = Signal(object)
@@ -430,6 +431,11 @@ class NoteWindow(GlassWindow):
         self._flash = 0.0  # Tray-list highlight, 0..1.
         self._flash_tween: motion.Tween | None = None
         self._mode = 0.0  # 0 viewing .. 1 editing, at an even pace; each part eases on its own.
+        self._undo_level = 0.0  # 0 add buttons .. 1 undo bar, eased.
+        self._undo_tween: motion.Tween | None = None
+        self._deleted: list[tuple[Item, int]] = []  # Deleted items and their places, latest last.
+        self._undo_timer = QTimer(self, singleShot=True, interval=self.UNDO_MS)
+        self._undo_timer.timeout.connect(lambda: self._show_undo(False))
         self._mode_from = self._mode_to = 0.0  # The mode level a switch runs from and to.
         self._hint_mix = 0.0  # How far the empty-note hint shows its editing text, 0..1.
         self._hint_mix_from = 0.0  # _hint_mix where the switch started.
@@ -525,6 +531,7 @@ class NoteWindow(GlassWindow):
         self._hover_check.timeout.connect(lambda: motion.HoverFx.recheck(self))
         self.scroll.verticalScrollBar().valueChanged.connect(self._hover_check.start)
         self.content.installEventFilter(self)
+        self.title_edit.installEventFilter(self)
 
         self.sep = QFrame(self)
         self.sep.setObjectName("separator")
@@ -541,6 +548,8 @@ class NoteWindow(GlassWindow):
             self._add_row(item)
         for keys in ("F2", "Ctrl+E"):
             QShortcut(QKeySequence(keys), self, self.toggle_editing)
+        self._undo_key = QShortcut(QKeySequence.Undo, self, self.undo_delete)
+        self._undo_key.setEnabled(False)
 
         self.apply_theme(theme)
         self.setGeometry(note.x, note.y, note.w, note.h)
@@ -557,6 +566,9 @@ class NoteWindow(GlassWindow):
             button.setToolTip(tr(key))
         self.btn_done.setText(tr("note.done"))
         self.mode_slot.set_level(self._mode)  # Done's width depends on the language.
+        self.undo_label.setText(tr("item.deleted"))
+        self.btn_undo.setText(tr("item.undo"))
+        self._place_undo()
         self.confirm_label.setText(tr("note.confirm_delete"))
         self.btn_cancel.setText(tr("note.cancel"))
         self.btn_confirm_delete.setText(tr("note.delete"))
@@ -608,15 +620,36 @@ class NoteWindow(GlassWindow):
         self.mode_slot = _ModeSlot(self.btn_edit, self.btn_done, bar)
         lay.addWidget(self.mode_slot)
         lay.addWidget(self.btn_more)
+        # "Deleted · Undo" after an item is deleted, in the add buttons' place.
+        self.undo_bar = QWidget(bar)
+        undo_lay = QHBoxLayout(self.undo_bar)
+        undo_lay.setContentsMargins(0, 0, 0, 0)
+        undo_lay.setSpacing(2)
+        self.undo_label = QLabel(self.undo_bar)
+        self.undo_label.setObjectName("placeholder")
+        self.undo_label.setContentsMargins(6, 0, 0, 0)  # The text starts where the confirm label's does.
+        self.btn_undo = QToolButton(self.undo_bar)
+        self.btn_undo.setObjectName("undoButton")
+        self.btn_undo.setCursor(Qt.PointingHandCursor)
+        self.btn_undo.clicked.connect(self.undo_delete)
+        undo_lay.addWidget(self.undo_label)
+        undo_lay.addWidget(self.btn_undo)
+        self._undo_fx = motion.ShiftFade(self.undo_bar)
+        self.undo_bar.setGraphicsEffect(self._undo_fx)
+        self.undo_bar.hide()
         return bar
 
     def _fit_minimum_width(self) -> None:
-        """Keeps the note at least as wide as its delete confirmation in this language."""
+        """Keeps the note at least as wide as its delete confirmation and its undo bar in this language."""
         bar = self.bottom.widget(1).layout()
         margins, root = bar.contentsMargins(), self.body.layout().contentsMargins()
         needed = (margins.left() + margins.right() + root.left() + root.right() + 2 * bar.spacing()
                   + sum(w.sizeHint().width() for w in (self.confirm_label, self.btn_cancel, self.btn_confirm_delete)))
-        width = max(MIN_SIZE.width(), needed)
+        tools = self.bottom.widget(0).layout()
+        undo = (tools.contentsMargins().left() + tools.contentsMargins().right() + root.left() + root.right()
+                + 3 * tools.spacing() + self.undo_bar.sizeHint().width() + self.mode_slot.width()
+                + self.btn_more.width())
+        width = max(MIN_SIZE.width(), needed, undo)
         self.setMinimumWidth(width)
         if self.note.w < width and self.dock.edge:  # The dock owns a docked note's geometry.
             self.note.w = width
@@ -678,6 +711,7 @@ class NoteWindow(GlassWindow):
         row.insertBelow.connect(self._insert_below)
         row.editor.menuRequested.connect(self._show_edit_menu)
         self.span.watch(row)
+        row.editor.installEventFilter(self)
         row.tabbed.connect(self._tab_from)
         row.focusPrevious.connect(self._backspace_row)
         row.editRequested.connect(lambda: self.set_editing(True))
@@ -787,7 +821,57 @@ class NoteWindow(GlassWindow):
         self._touch()
 
     def _delete_row(self, row: ItemRow) -> None:
-        self._remove_row(row, deleted=True)
+        """Deletes row's item and offers to undo it."""
+        self._deleted.append((row.item, self._remove_row(row, deleted=True)))
+        self._show_undo(True)
+
+    def undo_delete(self) -> None:
+        """Brings back the latest deleted item at its place."""
+        if not self._deleted:
+            return
+        item, index = self._deleted.pop()
+        index = min(index, len(self.rows))
+        self.note.items.insert(index, item)
+        row = self._add_row(item, index)
+        row.focus_editor()
+        motion.expand_in(row, on_done=lambda: self.scroll_indicator.ensure_visible(row))
+        self._touch()
+        if self._deleted:
+            self._undo_timer.start()
+        else:
+            self._show_undo(False)
+
+    def _show_undo(self, show: bool) -> None:
+        """Eases the undo bar in over the add buttons, or out; hiding it forgets the deleted items."""
+        if show:
+            self._undo_timer.start()
+        else:
+            self._undo_timer.stop()
+            self._deleted.clear()
+        self._undo_key.setEnabled(show)
+        if self._undo_tween is not None:
+            self._undo_tween.stop()
+        start, target = self._undo_level, 1.0 if show else 0.0
+
+        def step(v: float) -> None:
+            self._undo_level = start + (target - start) * v
+            self._undo_fx.set(self._undo_level, dy=self.MODE_RISE * (1.0 - self._undo_level))
+            self.undo_bar.setVisible(self._undo_level > 0.0)
+            self._set_mode(self._mode)
+
+        self._place_undo()
+        self.undo_bar.raise_()
+        if not self.isVisible():
+            step(1.0)
+            return
+        self._undo_tween = motion.Tween(self, motion.POP_IN_MS if show else motion.POP_OUT_MS, step)
+        self._undo_tween.start()
+
+    def _place_undo(self) -> None:
+        """Places the undo bar over the add buttons, vertically centred on them."""
+        hint = self.undo_bar.sizeHint()
+        anchor = self.btn_text.geometry()
+        self.undo_bar.setGeometry(anchor.x(), anchor.center().y() - hint.height() // 2, hint.width(), hint.height())
 
     def _new_after(self, row: ItemRow) -> None:
         """Handles Enter in row: continues the list, or ends it on an empty row."""
@@ -877,6 +961,8 @@ class NoteWindow(GlassWindow):
         """
         self.editing = editing
         self.span.clear()
+        if not editing:
+            self._show_undo(False)
         self.reorder.finish(animate=False)  # A held row drops at once, before empty rows go.
         if not editing:
             for row in [row for row in self.rows if not row.item.text.strip()]:
@@ -929,8 +1015,8 @@ class NoteWindow(GlassWindow):
             # From the left when entering; the reverse when leaving, as the level runs back.
             local = min(1.0, max(0.0, (level - i * self.MODE_STAGGER) / share))
             v = rise.valueForProgress(local)
-            fx.set(v, dy=self.MODE_RISE * (1.0 - v))
-            button.setVisible(level > 0.0)
+            fx.set(v * (1.0 - self._undo_level), dy=self.MODE_RISE * (1.0 - v))
+            button.setVisible(level > 0.0 and self._undo_level < 1.0)
         span = self._mode_to - self._mode_from
         done = 1.0 if not span else max(0.0, min(1.0, (level - self._mode_from) / span))
         mix = self._hint_mix_from + (self._mode_to - self._hint_mix_from) * rise.valueForProgress(done)
@@ -1261,9 +1347,13 @@ class NoteWindow(GlassWindow):
         super().leaveEvent(e)
 
     def eventFilter(self, obj, ev):
-        """Updates hover whenever the content's layout moves its rows."""
+        """Updates hover whenever the content's layout moves its rows; lets Ctrl+Z undo a deletion."""
         if obj is self.content and ev.type() in (QEvent.Resize, QEvent.LayoutRequest):
             self._hover_check.start()
+        elif (ev.type() == QEvent.ShortcutOverride and self._undo_key.isEnabled()
+              and ev.matches(QKeySequence.Undo)):
+            ev.ignore()  # The editor's own undo gives way while the undo bar shows.
+            return True
         return super().eventFilter(obj, ev)
 
     def moveEvent(self, e):

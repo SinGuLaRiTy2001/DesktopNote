@@ -131,8 +131,8 @@ the pencil at the bottom right, to edit it; tap **Done** or press `Esc` to finis
 
 **Items.** In edit mode, add text, to-dos and reminders with the buttons at the bottom of the note.
 `Enter` in a to-do or reminder adds another one below it. Tap the circle to tick a to-do, and tap
-**Add Time** to give a reminder its date and time. To delete an item, hover over it, tap the **×**,
-then **Delete**.
+**Add Time** to give a reminder its date and time. To delete an item, hover over it and hold the
+**×** until its ring closes; **Undo** in the bottom bar (or `Ctrl+Z`) brings it back.
 
 **Keyboard.** `F2` or `Ctrl+E` starts or finishes editing. `Tab` and `Shift+Tab` move to the next
 and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item below. Drag, or hold

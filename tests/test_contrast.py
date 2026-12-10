@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from desktopnote.items import DeletePill, ItemRow  # noqa: E402
+from desktopnote.items import ItemRow  # noqa: E402
 from desktopnote.theme import (  # noqa: E402
     DARK,
     GLOW_PILL_FACTOR,
@@ -87,11 +87,9 @@ class ContrastTest(unittest.TestCase):
             menu_hovered = [over(t.menu_hover, bg) for bg in menu]  # The grey row highlight.
             # A row held for a drag: its tint over the (frosted) glass replaces the highlight.
             lifted = [blend(t.lifted_color(), LIFTED_ALPHA, bg) for bg in m["rows"]]
-            # An item's Delete pill: idle, hovered and pressed, over the hovered row on the glass.
+            # An item's delete ring, over the hovered row on the glass.
             row_hover = css(t.hover, ItemRow.HOVER_STRENGTH)
-            pills = [DeletePill.fill(t, hover, down) for hover, down in ((0.0, False), (1.0, False), (1.0, True))]
-            pill_fills = [blend(pill.name(), pill.alphaF(), blend(*row_hover, bg))
-                          for pill in pills for bg in m["rows"]]
+            hovered_rows = [blend(*row_hover, bg) for bg in m["rows"]]
             self.check(t, [
                 ("text, title", t.text, m["rows"], TEXT),
                 ("secondary text: done items, due dates, hints, title placeholder", t.secondary, m["rows"], TEXT),
@@ -105,7 +103,7 @@ class ContrastTest(unittest.TestCase):
                 ("lifted row: due soon (orange)", t.orange, lifted, TEXT),
                 ("lifted row: overdue (red)", t.red, lifted, TEXT),
                 ("lifted row: done check (tertiary)", t.tertiary, lifted, UI),
-                ("item Delete pill: text, idle and hovered", t.text, pill_fills, TEXT),
+                ("item delete ring (red)", t.red, hovered_rows, UI),
                 ("pin, untagged (tertiary)", t.tertiary, m["pill_untagged"], UI),
                 ("popup text", t.text, m["popup"], TEXT),
                 ("popup secondary text, weekdays", t.secondary, m["popup"], TEXT),
