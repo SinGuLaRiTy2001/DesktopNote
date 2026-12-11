@@ -71,6 +71,7 @@ flowchart LR
     CLI -- "加锁访问文件（应用未运行时）" --> Storage
     CLI --> Commands
     UI --> Windows
+    Controller --> Windows
     Updater -- "HTTPS，按需" --> Releases
     Updater --> Script
     Script -- "安装或回滚更新，然后重新启动" --> GUI

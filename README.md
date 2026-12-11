@@ -84,6 +84,7 @@ flowchart LR
     CLI -- "locked file access, app not running" --> Storage
     CLI --> Commands
     UI --> Windows
+    Controller --> Windows
     Updater -- "HTTPS, on request" --> Releases
     Updater --> Script
     Script -- "installs or rolls back the update, then restarts" --> GUI
