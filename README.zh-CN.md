@@ -158,7 +158,7 @@ CI 在 Python 3.10–3.13 上运行测试，并使用构建发布版本时的确
 | [`desktopnote/`](desktopnote/) | 应用程序包：界面、控制器、模型、存储、命令行、更新程序 |
 | [`tests/`](tests/) | 自动化测试 |
 | [`tools/`](tools/README.md) | 屏幕检查工具：对齐、文字大小、对比度和启动时间 |
-| [`scripts/`](scripts/) | 发布构建 |
+| [`scripts/`](scripts/) | 发布构建与 CI 测试运行 |
 | [`docs/`](docs/) | 发布流程与截图 |
 | `DesktopNote.pyw`、`DesktopNoteCLI.py` | 应用和命令行的启动脚本 |
 

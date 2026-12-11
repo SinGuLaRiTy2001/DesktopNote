@@ -46,7 +46,7 @@ jobs:
         run: python -m pip install .
 
       - name: Run unit tests
-        run: python -X faulthandler -m unittest discover tests -v  # A crash prints the Python stack.
+        run: scripts/run_tests.ps1  # A crash prints the Python and the native stack.
 
   release-pins:
     # The exact versions the release is built with (scripts/release-requirements.txt).
@@ -67,4 +67,4 @@ jobs:
         run: python -m pip install -r scripts/release-requirements.txt
 
       - name: Run unit tests
-        run: python -X faulthandler -m unittest discover tests -v  # A crash prints the Python stack.
+        run: scripts/run_tests.ps1  # A crash prints the Python and the native stack.

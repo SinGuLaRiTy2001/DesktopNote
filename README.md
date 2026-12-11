@@ -215,7 +215,7 @@ CI runs the tests on Python 3.10–3.13 and on the exact versions the release is
 | [`desktopnote/`](desktopnote/) | Application package: UI, controller, model, storage, command line, updater |
 | [`tests/`](tests/) | Automated tests |
 | [`tools/`](tools/README.md) | On-screen checks for alignment, text size, contrast and startup time |
-| [`scripts/`](scripts/) | Release build |
+| [`scripts/`](scripts/) | Release build and CI test run |
 | [`docs/`](docs/) | Release procedure and screenshots |
 | `DesktopNote.pyw`, `DesktopNoteCLI.py` | Launchers for the app and the command line |
 
