@@ -302,6 +302,8 @@ class UpdateStatusTest(unittest.TestCase):
                     text_left = button.mapTo(win, QPoint(button.inset, 0)).x()
                     centre = (version_left + text_left + text_w) / 2
                     self.assertLessEqual(abs(centre - win.width() / 2), 1.0, f"{state}: the line is centred")
+                    self.assertEqual((button.y(), button.height()), (version.y(), version.height()),
+                                     f"{state}: both texts are centred in the same height, on one baseline")
                     gaps.add(text_left - version_right)
                 self.assertEqual(len(gaps), 1, f"the same gap after the dot in every state: {gaps}")
 

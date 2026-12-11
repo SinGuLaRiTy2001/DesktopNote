@@ -329,14 +329,16 @@ class _VersionLine(QWidget):
         self._place()
 
     def _place(self) -> None:
-        """Centres the line and places version, dot and button on it, each at its size hint."""
+        """Centres the line and places version, dot and button on it, each at its size hint's width.
+
+        Every part spans the line's height, so their texts, centred in it, share one baseline.
+        """
         version, dot, button = self._parts
         line = version.sizeHint().width() + dot.sizeHint().width() + button.eased_width()
         x = round((self.width() - line) / 2)
         for part, left in ((version, x), (dot, x + version.sizeHint().width()),
                            (button, x + version.sizeHint().width() + dot.sizeHint().width() - button.inset)):
-            hint = part.sizeHint()
-            part.setGeometry(left, (self.height() - hint.height()) // 2, hint.width(), hint.height())
+            part.setGeometry(left, 0, part.sizeHint().width(), self.height())
 
 
 class AboutWindow(GlassWindow):
