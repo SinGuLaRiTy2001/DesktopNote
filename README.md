@@ -28,6 +28,8 @@ line lets scripts and AI agents add to your notes too.
 - Three kinds of items in a note: free text, to-dos you tick off, and reminders with a date and time.
 - Reminders turn orange when they are due within the hour and show a Windows notification when due.
 - Optional note titles, and items you reorder by click-and-hold, then drag.
+- Undo and redo for every change in a note, keyboard shortcuts, and text selection across items.
+- Find text in a note or in all notes.
 - Colour tags, from a set of preset colours or any custom colour, so notes are easy to tell apart.
 - Keep on Top for notes that should stay above other windows.
 
@@ -87,8 +89,9 @@ flowchart LR
     Script -- "installs or rolls back the update, then restarts" --> GUI
 ```
 
-- **Desktop application.** Owns the note windows, the tray menu and reminders. Only one instance
-  runs per user; a second launch brings the notes to the front.
+- **Desktop application.** Owns the note windows, with their editing, undo history and find, the
+  tray menu and reminders. Only one instance runs per user; a second launch brings the notes to the
+  front.
 - **Model and storage.** Notes are saved as JSON, with backups.
 - **Command line.** `desktopnote-cli` shares the app's note commands. While the app runs, it sends
   them to the app, so changes show at once; otherwise it changes the data file directly.
@@ -208,7 +211,8 @@ $env:QT_QPA_PLATFORM = "offscreen"              # optional: no windows on screen
 .\.venv\Scripts\ruff check .
 ```
 
-CI runs the tests on Python 3.10–3.13 and on the exact versions the release is built with.
+CI runs the tests on Python 3.10–3.13 and on the exact versions the release is built with, under
+a debugger, so a crash shows where it happened.
 
 | Path | Purpose |
 |---|---|
