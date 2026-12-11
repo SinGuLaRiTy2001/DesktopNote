@@ -35,7 +35,12 @@ class LifecycleTest(unittest.TestCase):
         self.win.deleteLater()
 
     def objects(self) -> int:
-        QTest.qWait(300)  # Lets running transitions end and deferred deletes happen.
+        """Returns the number of objects under the note once its transitions have ended."""
+        for _ in range(150):  # Up to 3 s: a slow runner stretches the transitions.
+            if not motion.Tween._running:
+                break
+            QTest.qWait(20)
+        QTest.qWait(100)  # Lets deferred deletes happen.
         return len(self.win.findChildren(QObject))
 
     def test_hovering_leaves_nothing_behind(self):
