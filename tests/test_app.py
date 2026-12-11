@@ -142,7 +142,11 @@ class SaveTest(unittest.TestCase):
 
     def owner(self, save):
         messages = []
-        owner = mock.Mock(store=mock.Mock(save=save), save_timer=QTimer(singleShot=True), _save_failures=0,
+        timer = QTimer(singleShot=True)
+        # Stopped on this thread: the garbage collector may delete the timer on another one, where
+        # Qt cannot stop it, and it would then fire into freed memory.
+        self.addCleanup(timer.stop)
+        owner = mock.Mock(store=mock.Mock(save=save), save_timer=timer, _save_failures=0,
                           _tray_message=lambda heading, text: messages.append(text))
         return owner, messages
 
