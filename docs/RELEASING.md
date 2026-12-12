@@ -2,8 +2,9 @@
 
 Releases are portable folder apps for 64-bit Windows 10 and 11, published as GitHub Releases.
 
-Changes go to `dev` as they are made. `main` holds the latest release and moves only when one is
-published.
+Changes go to `dev` as they are made. `main` holds the latest release and moves up to `dev` when
+one is published; between releases it also takes changes to documentation and repository settings
+(such as Dependabot's), but no code.
 
 ## Build locally
 

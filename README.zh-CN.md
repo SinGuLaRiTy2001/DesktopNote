@@ -135,10 +135,10 @@ DesktopNote 本身不会上传或同步便笺内容。它只在你点按 **检�
 
 ## 开发
 
-需要 Windows 上的 Python 3.10 或更高版本。
+需要 Windows 上的 Python 3.10 或更高版本。开发在 `dev` 分支上进行，`main` 分支保存最新的发布版本；请基于 `dev` 修改代码和提交拉取请求。
 
 ```powershell
-git clone https://github.com/SinGuLaRiTy2001/DesktopNote.git
+git clone -b dev https://github.com/SinGuLaRiTy2001/DesktopNote.git
 cd DesktopNote
 py -3 -m venv .venv
 .\.venv\Scripts\pip install -e ".[dev]"          # PySide6，以及用于代码检查的 ruff

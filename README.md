@@ -193,10 +193,11 @@ handle note data according to their own behavior.
 
 ## Development
 
-Requires Python 3.10 or later on Windows.
+Requires Python 3.10 or later on Windows. Development happens on `dev`; `main` holds the latest
+release. Base changes and pull requests on `dev`.
 
 ```powershell
-git clone https://github.com/SinGuLaRiTy2001/DesktopNote.git
+git clone -b dev https://github.com/SinGuLaRiTy2001/DesktopNote.git
 cd DesktopNote
 py -3 -m venv .venv
 .\.venv\Scripts\pip install -e ".[dev]"          # PySide6, and ruff for linting
