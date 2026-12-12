@@ -2,6 +2,9 @@
 
 Releases are portable folder apps for 64-bit Windows 10 and 11, published as GitHub Releases.
 
+Changes go to `dev` as they are made. `main` holds the latest release and moves only when one is
+published.
+
 ## Build locally
 
 ```powershell
@@ -26,13 +29,16 @@ library modules (see the lists at the top of `scripts/build.py`).
 
 ## Publish
 
-1. Set the version in `pyproject.toml` and `desktopnote/__init__.py`.
+1. On `dev`, set the version in `pyproject.toml` and `desktopnote/__init__.py`.
 2. In `CHANGELOG.md`, rename `[Unreleased]` to the version with today's date, and update the links.
-3. Commit, tag `vX.Y.Z` and push the tag:
+3. Commit, bring `main` up to `dev`, tag `vX.Y.Z` on it and push:
 
    ```powershell
+   git switch main
+   git merge --ff-only dev
    git tag -a vX.Y.Z -m "DesktopNote X.Y.Z"
-   git push origin dev vX.Y.Z
+   git push origin main dev vX.Y.Z
+   git switch dev
    ```
 
 The `Release` workflow then checks that the tag matches the version, runs the tests, builds the zip
