@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+
+The first stable release. It holds everything in the release candidates below.
+
+### Fixed
+
+- A reminder whose due time was brought back with `Ctrl+Z` did not notify at that time.
+
 ## [1.0.0rc8] - 2026-12-12
 
 ### Added
@@ -205,7 +213,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Reminder notifications, keep-on-top, and a tray menu listing every note.
 - Settings for theme, language (English and Simplified Chinese), text size and start at login.
 
-[Unreleased]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0rc8...HEAD
+[Unreleased]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0rc8...v1.0.0
 [1.0.0rc8]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0rc7...v1.0.0rc8
 [1.0.0rc7]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0rc6...v1.0.0rc7
 [1.0.0rc6]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0rc5...v1.0.0rc6
