@@ -13,6 +13,7 @@ from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget  # noqa: E402
 
 from desktopnote import i18n  # noqa: E402
+from desktopnote.items import ItemRow  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
 from desktopnote.theme import BAR_BOTTOM, BAR_CONTROL, BAR_INSET, BAR_RADIUS, DARK, LIGHT, TEXT_SCALES  # noqa: E402
@@ -85,6 +86,31 @@ class BottomBarTest(unittest.TestCase):
         finally:
             win.close()
             win.deleteLater()
+
+
+class ItemLeadTest(unittest.TestCase):
+    """A to-do's or reminder's icon sits in a circle evenly inset in its row's highlight."""
+
+    def test_the_lead_is_a_circle_inset_evenly(self):
+        for scale in TEXT_SCALES:
+            items = [Item(type="todo", text="One line"), Item(type="todo", text="Wraps " * 30)]
+            win = NoteWindow(Note(w=260, items=items), LIGHT, 60, scale)
+            try:
+                win.show()
+                _app.processEvents()
+                for row, one_line in zip(win.rows, (True, False)):
+                    with self.subTest(scale=scale, one_line=one_line):
+                        lead = row.lead.geometry()
+                        self.assertEqual(lead.width(), lead.height())
+                        self.assertEqual(row.lead.property("hoverRadius"), lead.width() / 2)
+                        self.assertEqual((lead.x(), lead.y()), (ItemRow.LEAD_INSET, ItemRow.LEAD_INSET))
+                        leftover = lead.width() - row.lead.iconSize().width()
+                        self.assertEqual(leftover % 2, 0, "the icon on whole pixels")
+                        if one_line:
+                            self.assertEqual(row.height() - lead.bottom() - 1, ItemRow.LEAD_INSET)
+            finally:
+                win.close()
+                win.deleteLater()
 
 
 if __name__ == "__main__":

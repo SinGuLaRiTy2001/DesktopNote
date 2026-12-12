@@ -30,6 +30,7 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QTextCursor,
+    QTextDocument,
     QTextOption,
 )
 from PySide6.QtWidgets import (
@@ -423,7 +424,9 @@ class ItemRow(QWidget):
             build-up, before anything has changed on screen.
     """
 
-    PAD_X, PAD_Y = 4, 2  # Room for the highlight around the content.
+    PAD_X = 4  # Room for the highlight left and right of the content.
+    PAD_BOTTOM = 1  # Below the text; the top padding centres a one-line row's capitals in the row.
+    LEAD_INSET = 3  # From the lead's circle to the highlight's top and left, and bottom in a one-line row.
     HOLD_MS = 500  # A press held still this long starts a drag (the usual long-press time).
     HINT_MS = 150  # The hold shows from here on, so plain clicks never flicker.
     HINT_LIFT = 0.6  # Lift level the hold builds up to; reaching 1 means the row moves.
@@ -475,21 +478,17 @@ class ItemRow(QWidget):
         self._backdrop: QPixmap | None = None  # Frosted view of what lies beneath, while lifted.
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(self.PAD_X, self.PAD_Y, self.PAD_X, self.PAD_Y)
         row.setSpacing(4)
         self._row_layout = row
 
         self.lead: QToolButton | None = None
         if item.type in ("todo", "reminder"):
+            # A circle placed by set_text_scale; the layout keeps its room.
             self.lead = QToolButton(self)
-            # 21 px tall centres the icon on the first text line (the editor's glyphs sit above
-            # its geometric centre), so icon and text share one optical midline.
-            self.lead.setFixedSize(24, 21)
-            self.lead.setIconSize(QSize(19, 19))
             self.lead.setCursor(Qt.PointingHandCursor)
-            self._round_lead(10)
             self.lead.clicked.connect(self._toggle_done)
-            row.addWidget(self.lead, 0, Qt.AlignTop)
+            self._lead_slot = QSpacerItem(0, 0, QSizePolicy.Fixed, QSizePolicy.Fixed)
+            row.addItem(self._lead_slot)
 
         col = QVBoxLayout()
         col.setContentsMargins(0, 0, 0, 0)
@@ -526,14 +525,14 @@ class ItemRow(QWidget):
             "QToolButton{padding:0;border-radius:11px;} QToolButton:hover{background:transparent;}")
         self.del_btn.held.connect(self._held)
         # The layout keeps the button's room; the button is placed in it by _place_delete.
-        self._del_slot = QSpacerItem(self.del_btn.width(), self.del_btn.height(), QSizePolicy.Fixed,
-                                     QSizePolicy.Fixed)
+        self._del_slot = QSpacerItem(self.del_btn.width(), 0, QSizePolicy.Fixed, QSizePolicy.Fixed)
         row.addItem(self._del_slot)
         self._del_dy = 0  # How far the button sits below the slot's top, following the text size.
         self.del_btn.opacity = 0.0  # Fades with the row highlight.
         self._deleted = False
         self.del_btn.setVisible(False)
 
+        self.set_text_scale(1.0)
         self.apply_theme(theme)
         self.set_editing(False)
         self.retranslate()
@@ -639,7 +638,7 @@ class ItemRow(QWidget):
         """Returns how visible the × is: hover, edit, not lifted."""
         return self._hover * self._edit_level * (1.0 - self._lift)
 
-    LEAD_W, LEAD_H, ICON = 24, 21, 19  # At scale 1.0; see the lead button.
+    ICON = 19  # The lead's icon at scale 1.0.
     DUE_ICON = 12
     DUE_PAD_BOTTOM = 2  # The due button's bottom padding in note_qss.
     DUE_CHROME = 19  # Due label: 6 px left padding + Qt's icon/text spacing and margins (measured).
@@ -648,8 +647,9 @@ class ItemRow(QWidget):
     def set_text_scale(self, scale: float) -> None:
         """Scales the text by ``scale`` and the icons by a damped factor (``ICON_FOLLOW``).
 
-        Icon sizes are nudged to keep an even leftover inside their buttons so they never sit
-        on a half pixel.
+        The padding puts a one-line row's capitals on the row's middle, and the lead's circle
+        fills the row less LEAD_INSET all round, so the icon centres on the first line. Icon sizes
+        are nudged to keep an even leftover inside their buttons so they never sit on a half pixel.
         """
         font = QFont(self.editor.font())
         base = QFont(font)
@@ -670,22 +670,31 @@ class ItemRow(QWidget):
             if (self.due_btn.sizeHint().height() - self._due_icon_px) % 2:  # Odd: icon on a half pixel.
                 self._due_icon_px += 1
             self.due_btn.setIconSize(QSize(self._due_icon_px, self._due_icon_px))
+        top, height = self._padding(font)
+        left = self.PAD_X if self.lead is None else self.LEAD_INSET
+        self._row_layout.setContentsMargins(left, top, self.PAD_X, self.PAD_BOTTOM)
         if self.lead is not None:
-            # The icon centres on the first line's capitals: their middle (ascent - cap / 2)
-            # moves down as the text grows, so the top-aligned lead grows by twice that.
-            h = round(self.LEAD_H + 2 * (mid(QFontMetricsF(font)) - mid(QFontMetricsF(base))))
-            if (h - self._icon_px) % 2:  # An odd leftover would put the icon on a half pixel.
+            size = height - 2 * self.LEAD_INSET
+            if (size - self._icon_px) % 2:  # An odd leftover would put the icon on a half pixel.
                 self._icon_px += 1
-            w = round(self.LEAD_W * k)
-            w += (w - self._icon_px) % 2  # Even leftover: the icon centres on a whole pixel.
-            self.lead.setFixedSize(w, h)
+            self._lead_slot.changeSize(size, 0, QSizePolicy.Fixed, QSizePolicy.Fixed)
+            self._row_layout.invalidate()
+            self.lead.setGeometry(self.LEAD_INSET, self.LEAD_INSET, size, size)
             self.lead.setIconSize(QSize(self._icon_px, self._icon_px))
-            self._round_lead(self.lead.width() / 2 - 2)
-            # Shifts the lead left so its circle starts where text items' text does.
-            ink = (w - self._icon_px) // 2 + icons.ink_box("checkbox_off", self._icon_px)[0]
-            shift = max(0, min(self.PAD_X, math.floor(ink - DOC_MARGIN + 0.5)))  # Halves round up.
-            self._row_layout.setContentsMargins(self.PAD_X - shift, self.PAD_Y, self.PAD_X, self.PAD_Y)
+            self._round_lead(size / 2)
             self.refresh()
+
+    def _padding(self, font: QFont) -> tuple[int, int]:
+        """Returns the top padding that centres a one-line row's capitals, and that row's height."""
+        doc = QTextDocument()
+        doc.setDefaultFont(font)
+        doc.setDocumentMargin(DOC_MARGIN)
+        doc.setPlainText("H")
+        metrics = QFontMetricsF(font)
+        line = math.ceil(max(doc.size().height(), metrics.lineSpacing() + 2 * DOC_MARGIN)) + 2  # As AutoTextEdit.
+        caps = DOC_MARGIN + metrics.ascent() - metrics.capHeight() / 2  # The capitals' middle in the editor.
+        top = max(self.PAD_BOTTOM, round(line + self.PAD_BOTTOM - 2 * caps))
+        return top, top + line + self.PAD_BOTTOM
 
     def _round_lead(self, radius: float) -> None:
         """Gives the lead button's hover and pressed backgrounds the same corner radius.
