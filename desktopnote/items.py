@@ -27,6 +27,7 @@ from PySide6.QtGui import (
     QImage,
     QPainter,
     QPainterPath,
+    QPalette,
     QPen,
     QPixmap,
     QTextCursor,
@@ -134,10 +135,77 @@ class AutoTextEdit(QTextEdit):
         self.setPlainText(text)
         self.document().documentLayout().documentSizeChanged.connect(self._fit_height)
         self.textChanged.connect(lambda: self.textEdited.emit(self.toPlainText()))
+        self._struck = 0.0  # How much of the strike line is drawn, 0..1 along the text.
+        self._strike_tween: motion.Tween | None = None
         self._fit_height()
 
     def sizeHint(self) -> QSize:
         return QSize(120, self.height())
+
+    STRIKE_MS = 420
+    STRIKE_EASING = QEasingCurve(QEasingCurve.InOutCubic)
+
+    def set_struck(self, struck: bool, animate: bool = False) -> None:
+        """Strikes the text through or clears it.
+
+        Animated, the line runs from the first line's start to the last character, or back.
+        """
+        target = 1.0 if struck else 0.0
+        if self._strike_tween is not None:
+            self._strike_tween.stop()
+            self._strike_tween = None
+        if self._struck == target:
+            return
+        if not (animate and self.isVisible() and win_effects.animation_effects_on()):
+            self._struck = target
+            self.viewport().update()
+            return
+        start = self._struck
+
+        def step(v: float) -> None:
+            self._struck = start + (target - start) * v
+            self.viewport().update()
+
+        self._strike_tween = motion.Tween(self, self.STRIKE_MS, step, easing=self.STRIKE_EASING)
+        self._strike_tween.start()
+
+    def _strike_segments(self) -> list[tuple[float, float, float]]:
+        """Returns (x, y, length) of the strike line on each visual line with text, in viewport pixels."""
+        doc = self.document()
+        layout = doc.documentLayout()
+        rise = QFontMetricsF(self.font()).strikeOutPos()
+        segments = []
+        block = doc.begin()
+        while block.isValid():
+            origin = layout.blockBoundingRect(block).topLeft()
+            text_layout = block.layout()
+            for i in range(text_layout.lineCount()):
+                line = text_layout.lineAt(i)
+                width = line.naturalTextWidth()
+                if width > 0:
+                    x = origin.x() + line.naturalTextRect().x()
+                    y = origin.y() + line.y() + line.ascent() - rise
+                    segments.append((x, y, width))
+            block = block.next()
+        return segments
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self._struck <= 0.0:
+            return
+        segments = self._strike_segments()
+        left = self._struck * sum(length for _, _, length in segments)
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.Antialiasing)
+        width = max(1.0, QFontMetricsF(self.font()).lineWidth())
+        p.setPen(QPen(self.palette().color(QPalette.Text), width, Qt.SolidLine, Qt.FlatCap))
+        for x, y, length in segments:
+            if left <= 0.0:
+                break
+            drawn = min(length, left)
+            p.drawLine(QPointF(x, y), QPointF(x + drawn, y))
+            left -= drawn
+        p.end()
 
     def _fit_height(self, *_):
         """Sets a fixed height that fits the document, at least one line tall."""
@@ -862,10 +930,8 @@ class ItemRow(QWidget):
         """
         theme = self.theme
         item = self.item
-        font = QFont(self.editor.font())
-        font.setStrikeOut(item.done and item.type == "todo")
-        self.editor.setFont(font)
         dim = item.done and item.type != "text"
+        self.editor.set_struck(dim, self._animate_lead)
         if bool(self.editor.property("dim")) != dim:  # Restyled from note_qss, only on change.
             self.editor.setProperty("dim", dim)
             self.editor.style().unpolish(self.editor)

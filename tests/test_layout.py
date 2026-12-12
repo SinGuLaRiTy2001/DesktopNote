@@ -16,7 +16,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget  # noqa: E402
 
 from desktopnote import i18n, win_effects  # noqa: E402
-from desktopnote.items import ItemRow, LeadButton  # noqa: E402
+from desktopnote.items import AutoTextEdit, ItemRow, LeadButton  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
 from desktopnote.theme import BAR_BOTTOM, BAR_CONTROL, BAR_INSET, BAR_RADIUS, DARK, LIGHT, TEXT_SCALES  # noqa: E402
@@ -131,6 +131,25 @@ class LeadSwitchTest(unittest.TestCase):
             QTest.qWait(LeadButton.TOGGLE_MS + 150)
             self.assertIsNone(lead._old)
             self.assertEqual(lead._icon[0], "checkbox_on")
+        finally:
+            win.close()
+            win.deleteLater()
+
+    def test_ticking_strikes_a_reminder_through_with_a_sweep(self):
+        due = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        win = NoteWindow(Note(items=[Item(type="reminder", text="Call", due=due)]), LIGHT, 60, 1.0)
+        try:
+            win.show()
+            _app.processEvents()
+            row = win.rows[0]
+            with mock.patch.object(win_effects, "animation_effects_on", return_value=True):
+                row.lead.click()
+            self.assertLess(row.editor._struck, 1.0, "the line sweeps in")
+            QTest.qWait(AutoTextEdit.STRIKE_MS + 150)
+            self.assertEqual(row.editor._struck, 1.0)
+            with mock.patch.object(win_effects, "animation_effects_on", return_value=False):
+                row.lead.click()
+            self.assertEqual(row.editor._struck, 0.0, "without animation effects it clears at once")
         finally:
             win.close()
             win.deleteLater()
