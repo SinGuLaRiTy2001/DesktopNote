@@ -14,6 +14,7 @@ Only a release build (PyInstaller) installs updates; from source, the release pa
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -423,10 +424,8 @@ def confirm_started(folder: Path | None = None) -> None:
     """Tells a running update script that the new version has started (see UPDATE_SCRIPT)."""
     folder = folder or app_folder()
     if folder is not None:
-        try:
+        with contextlib.suppress(OSError):
             (folder / TRANSACTION / PENDING).unlink(missing_ok=True)
-        except OSError:
-            pass
 
 
 def _script_running(tx: Path) -> bool:

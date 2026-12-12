@@ -5,6 +5,7 @@ nothing) and the caller falls back to an opaque painted background.
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import sys
 from ctypes import POINTER, Structure, byref, c_int, sizeof, wintypes
@@ -550,10 +551,8 @@ def set_autostart(enabled: bool) -> None:
         if enabled:
             winreg.SetValueEx(key, _RUN_NAME, 0, winreg.REG_SZ, autostart_command())
         else:
-            try:
+            with contextlib.suppress(FileNotFoundError):
                 winreg.DeleteValue(key, _RUN_NAME)
-            except FileNotFoundError:
-                pass
 
 
 def autostart_entry() -> str | None:

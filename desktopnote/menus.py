@@ -1,0 +1,222 @@
+"""The app's glass menu, used for the tray menu and a note's menus."""
+from __future__ import annotations
+
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QApplication, QMenu, QWidget, QWidgetAction
+
+from . import motion
+from .theme import MENU_RADIUS, Theme, css_color, menu_qss
+
+
+class GlassMenu(QMenu):
+    """The app's menu: a rounded panel whose current row highlights edge to edge in soft grey.
+
+    There is one current row and the highlight moves with it at once, without
+    fading, so it never trails the cursor. Actions with the property keepOpen=True run without
+    closing the menu (settings toggles). Actions made switches with set_switch() get a
+    switch at the right edge whose knob is eased. Widget rows (tag dots, sliders) bring their own
+    hover.
+
+    Attributes:
+        theme: The theme the menu paints with; set by glass_menu() and on theme changes.
+        RADIUS: Corner radius of the panel.
+        SWITCH_W: Switch width; with SWITCH_H, the switch's proportions at menu scale.
+        SWITCH_H: Switch height.
+        SWITCH_INSET: Distance of the switch from the panel's right edge, like the other controls.
+        SWITCH_MS: Duration of the knob animation.
+    """
+
+    RADIUS = MENU_RADIUS
+    SWITCH_W, SWITCH_H = 32, 20
+    SWITCH_INSET = 14
+    SWITCH_MS = 200
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.theme: Theme | None = None
+        self._lit = None  # The highlighted (current) row.
+        self._switch_level: dict[int, float] = {}
+        self._switch_tween: dict[int, motion.Tween] = {}
+        self._over_widget = False  # Pointer on a widget row: such rows get the events, not the menu.
+        self.hovered.connect(lambda _action: self._sync_hover())
+
+    def actionEvent(self, e):
+        """Watches widget rows for Enter/Leave so the row highlight can step aside for them."""
+        super().actionEvent(e)
+        if e.type() == QEvent.ActionAdded and isinstance(e.action(), QWidgetAction):
+            w = e.action().defaultWidget()
+            if w is not None:
+                w.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.Enter, QEvent.Leave):
+            self._over_widget = ev.type() == QEvent.Enter
+            self._sync_hover()
+        return False
+
+    # --- Hover ---------------------------------------------------------------
+    def _sync_hover(self) -> None:
+        """Highlights the current row, or none while the pointer is on a widget row."""
+        active = None if self._over_widget else self.activeAction()
+        if active is not None and (isinstance(active, QWidgetAction) or active.isSeparator() or not active.isEnabled()):
+            active = None
+        if active is not self._lit:
+            self._lit = active
+            self.update()
+
+    def _ease(self, levels, tweens, action, target: float, duration: int) -> None:
+        """Eases levels[id(action)] to target, keeping its running tween in tweens."""
+        key = id(action)
+        start = levels.get(key, 0.0)
+        if start == target and key not in tweens:
+            return
+        if key in tweens:
+            tweens.pop(key).stop()
+        if not self.isVisible():
+            levels[key] = target
+            return
+
+        def step(v: float) -> None:
+            levels[key] = start + (target - start) * v
+            self.update()
+
+        def done() -> None:
+            tweens.pop(key, None)
+
+        tweens[key] = motion.Tween(self, duration, step, done)
+        tweens[key].start()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        QTimer.singleShot(0, self._sync_hover)  # Qt drops the active row unless a submenu is open.
+
+    def set_switch(self, action, on: bool) -> None:
+        """Makes action a switch row, or moves its knob (eased) to the new state."""
+        action.setProperty("switch", True)
+        if id(action) not in self._switch_level:
+            self._switch_level[id(action)] = 1.0 if on else 0.0
+            self.update()
+            return
+        self._ease(self._switch_level, self._switch_tween, action, 1.0 if on else 0.0, self.SWITCH_MS)
+
+    # --- Painting ------------------------------------------------------------
+    def _panel(self) -> QPainterPath:
+        """Returns the rounded outline of the panel, inset half a pixel for a crisp border."""
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.RADIUS, self.RADIUS)
+        return path
+
+    def paintEvent(self, e):
+        """Paints the panel and row highlight under Qt's rows, then the switches over them."""
+        theme = self.theme
+        if theme is not None:  # Panel and row highlight first; Qt then draws icons and text on top.
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            panel = self._panel()
+            p.fillPath(panel, css_color(theme.menu_bg))
+            p.setClipPath(panel)
+            if self._lit is not None and self._lit in self.actions():
+                row_rect = self.actionGeometry(self._lit)
+                p.fillRect(QRectF(0, row_rect.top(), self.width(), row_rect.height()), css_color(theme.menu_hover))
+            p.setClipping(False)
+            p.setPen(QPen(css_color(theme.separator), 1))
+            p.drawPath(panel)
+            p.end()
+        super().paintEvent(e)
+        if theme is None or not self._switch_level:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for action in self.actions():
+            if not action.property("switch") or id(action) not in self._switch_level:
+                continue
+            level = self._switch_level[id(action)]
+            row_rect = self.actionGeometry(action)
+            box = QRectF(self.width() - self.SWITCH_INSET - self.SWITCH_W,
+                         row_rect.center().y() - self.SWITCH_H / 2 + 1, self.SWITCH_W, self.SWITCH_H)
+            off, on = css_color(theme.seg_track), QColor(theme.switch_on)
+            track = QColor(*(round(x + (y - x) * level) for x, y in zip(off.getRgb(), on.getRgb())))
+            p.setPen(Qt.NoPen)
+            p.setBrush(track)
+            p.drawRoundedRect(box, self.SWITCH_H / 2, self.SWITCH_H / 2)
+            knob_d = self.SWITCH_H - 4
+            knob = QRectF(box.left() + 2 + level * (self.SWITCH_W - 4 - knob_d), box.top() + 2, knob_d, knob_d)
+            p.setBrush(QColor(0, 0, 0, 30))
+            p.drawEllipse(knob.adjusted(-0.5, 0, 0.5, 1))
+            p.setBrush(QColor(255, 255, 255))
+            p.drawEllipse(knob)
+
+    def _keep_open(self, action) -> bool:
+        """Triggers a keepOpen action without closing the menu; returns whether it did."""
+        if action is None or not action.isEnabled() or action.menu() is not None or not action.property("keepOpen"):
+            return False
+        action.trigger()
+        return True
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self._keep_open(self.actionAt(e.position().toPoint())):
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and self._keep_open(self.activeAction()):
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+    def showEvent(self, e):
+        """Resets the highlight and pops the menu in, gliding towards the cursor's side."""
+        super().showEvent(e)
+        self._lit = None  # A fresh highlight for each opening.
+        above = self.y() < QCursor.pos().y()  # Popped up above the cursor: rises into place.
+        motion.pop_in(self, dy=6 if above else -6)
+
+    def hideEvent(self, e):
+        """Leaves a fading ghost behind and refreshes the parent menu's highlight."""
+        motion.Ghost.from_render(self, self.RADIUS)
+        motion.stop(self)
+        super().hideEvent(e)
+        parent = self.parentWidget()
+        if isinstance(parent, GlassMenu):  # A submenu closed, so its row may no longer be active.
+            QTimer.singleShot(0, parent._sync_hover)
+
+    def mousePressEvent(self, e):
+        """Passes a press outside every open menu on to the note under it."""
+        # Such a press closes the menus and is used up by doing so.
+        if not any(m.isVisible() and m.geometry().contains(e.globalPosition().toPoint())
+                   for m in QApplication.topLevelWidgets() if isinstance(m, QMenu)):
+            self._hand_click_to_note(e.globalPosition().toPoint())
+        super().mousePressEvent(e)
+
+    @staticmethod
+    def _hand_click_to_note(pos: QPoint) -> None:
+        """Activates the note at pos before the menu hides.
+
+        A click on a note that closes the menu is used up by the menu, and once the menu hides
+        Windows gives focus back to the app that was active before, which then comes to the front
+        over the note (and flashes, even if the note is raised again right after). Activating the
+        note now lets focus pass straight from the menu to the note.
+        """
+        target = QApplication.widgetAt(pos)  # Can be None while a popup grabs the mouse.
+        from .note_window import NoteWindow  # At call time: note_window imports this module.
+
+        note = target.window() if target is not None else None
+        if not isinstance(note, NoteWindow):
+            under = [w for w in QApplication.topLevelWidgets()
+                     if isinstance(w, NoteWindow) and w.isVisible() and w.frameGeometry().contains(pos)]
+            note = under[-1] if under else None
+        if note is not None:
+            note.raise_()
+            note.activateWindow()
+
+
+def glass_menu(theme: Theme, parent: QWidget) -> QMenu:
+    """Returns a new frameless, translucent GlassMenu styled with theme."""
+    menu = GlassMenu(parent)
+    menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+    menu.setAttribute(Qt.WA_TranslucentBackground)
+    menu.setStyleSheet(menu_qss(theme))
+    menu.theme = theme
+    return menu

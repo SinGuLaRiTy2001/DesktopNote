@@ -160,14 +160,8 @@ class AutoTextEdit(QTextEdit):
             self._struck = target
             self.viewport().update()
             return
-        start = self._struck
-
-        def step(v: float) -> None:
-            self._struck = start + (target - start) * v
-            self.viewport().update()
-
-        self._strike_tween = motion.Tween(self, self.STRIKE_MS, step, easing=self.STRIKE_EASING)
-        self._strike_tween.start()
+        self._strike_tween = motion.ease_attr(self, "_struck", target, self.STRIKE_MS, self.viewport().update,
+                                              easing=self.STRIKE_EASING)
 
     def _strike_segments(self) -> list[tuple[float, float, float]]:
         """Returns (x, y, length) of the strike line on each visual line with text, in viewport pixels."""
@@ -388,14 +382,7 @@ class HoldDeleteButton(QToolButton):
         """Moves the ring from where it is to target over duration milliseconds."""
         if self._tween is not None:
             self._tween.stop()
-        start = self.progress
-
-        def step(v: float) -> None:
-            self.progress = start + (target - start) * v
-            self.update()
-
-        self._tween = motion.Tween(self, max(1, duration), step, on_done, easing)
-        self._tween.start()
+        self._tween = motion.ease_attr(self, "progress", target, max(1, duration), on_done=on_done, easing=easing)
 
     def cancel(self) -> None:
         """Lets the ring ease back without deleting."""
@@ -1030,17 +1017,13 @@ class ItemRow(QWidget):
         tween = getattr(self, attr + "_tween")
         if tween is not None:
             tween.stop()
-        start = getattr(self, attr)
 
-        def step(v: float) -> None:
-            setattr(self, attr, start + (target - start) * v)
+        def changed() -> None:
             self._sync_delete()
             self._sync_shadow()
             self.update()
 
-        tween = motion.Tween(self, duration, step, easing=easing)
-        setattr(self, attr + "_tween", tween)
-        tween.start()
+        setattr(self, attr + "_tween", motion.ease_attr(self, attr, target, duration, changed, easing=easing))
 
     def _hover_to(self, goal: float) -> None:
         """Eases the highlight in (goal 1.0) or out (0.0), unless it is already heading there."""

@@ -97,19 +97,18 @@ def audit(lang: str, scale: float) -> list[tuple[str, str, float]]:
             pair("empty-note hint", empty.placeholder.text()[:0] + ("hint" if not zh else "提示"), img,
                  QRect(x0, hint.top(), x1 - x0 + 1, hint.height()), band, dpr, icon_is_red=True)
 
+    def band(row: QRect, x0: float, x1: float, dpr: float) -> QRect:
+        """Returns the physical-pixel band of a menu row between logical x0 and x1."""
+        return QRect(round(x0 * dpr), round(row.top() * dpr), round((x1 - x0) * dpr), round(row.height() * dpr))
+
     def menu_rows(where, m: QMenu):
         """Measures every menu row that has an icon."""
         img, dpr = H.grab(m)
         for act in m.actions():
             if act.isSeparator() or isinstance(act, QWidgetAction) or act.icon().isNull():
                 continue
-            row_rect = m.actionGeometry(act)
-
-            def band(x0, x1):
-                """Returns the physical-pixel band of this row between logical x0 and x1."""
-                return QRect(round(x0 * dpr), round(row_rect.top() * dpr), round((x1 - x0) * dpr),
-                             round(row_rect.height() * dpr))
-            pair(where, act.text(), img, band(8, 32), band(36, 200), dpr)
+            row = m.actionGeometry(act)
+            pair(where, act.text(), img, band(row, 8, 32, dpr), band(row, 36, 200, dpr), dpr)
 
     def run():
         """Measures the notes, then opens the tray menu."""

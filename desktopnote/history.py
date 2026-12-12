@@ -27,6 +27,7 @@ class ItemState:
 
     @classmethod
     def of(cls, item: Item) -> ItemState:
+        """Returns the state of item."""
         return cls(item.id, item.type, item.text, item.done, item.due)
 
     def apply_to(self, item: Item | None) -> Item:
@@ -46,6 +47,7 @@ class State:
 
     @classmethod
     def of(cls, note: Note) -> State:
+        """Returns the state of note, leaving out empty items."""
         return cls(note.title, tuple(ItemState.of(item) for item in note.items if item.text.strip()))
 
 
@@ -77,6 +79,7 @@ class History:
 
     @property
     def current(self) -> State:
+        """The state at the current point in the history."""
         return self._states[self._at][0]
 
     def tag(self) -> str:
@@ -113,9 +116,11 @@ class History:
         self._states[self._at] = (state, self.tag())
 
     def can_undo(self) -> bool:
+        """Returns whether there is a step to undo."""
         return self._at > 0
 
     def can_redo(self) -> bool:
+        """Returns whether there is an undone step to redo."""
         return self._at < len(self._states) - 1
 
     def undo(self) -> State | None:

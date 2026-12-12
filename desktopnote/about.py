@@ -240,14 +240,7 @@ class TextButton(QAbstractButton):
         """Eases the hover level from where it is to ``target``."""
         if self._hover_tween is not None:
             self._hover_tween.stop()
-        start = self._hover_level
-
-        def step(value: float) -> None:
-            self._hover_level = start + (target - start) * value
-            self.update()
-
-        self._hover_tween = motion.Tween(self, duration, step)
-        self._hover_tween.start()
+        self._hover_tween = motion.ease_attr(self, "_hover_level", target, duration)
 
     def sizeHint(self) -> QSize:
         """Returns the painted text's size, plus inset and TEXT_SLIDE when the text is left-aligned."""

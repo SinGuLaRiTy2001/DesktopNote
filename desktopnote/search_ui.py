@@ -6,9 +6,9 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainte
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QToolButton, QWidget
 
 from . import icons, motion
-from .controls import OverlayScrollBar
+from .controls import OverlayScrollBar, bar_button
 from .i18n import tr
-from .theme import BAR_BOTTOM, BAR_CONTROL, BAR_INSET, BAR_RADIUS, Theme, css_color
+from .theme import BAR_BOTTOM, BAR_CONTROL, BAR_INSET, Theme, css_color
 
 
 def _lerp(a: float, b: float, t: float) -> float:
@@ -144,23 +144,14 @@ class SearchBar(QWidget):
         self.count.setObjectName("placeholder")
         self.count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.count.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.btn_prev = self._button(QToolButton(self), lambda: self.stepped.emit(-1))
-        self.btn_next = self._button(QToolButton(self), lambda: self.stepped.emit(1))
-        self.btn_scope = self._button(ScopeButton(self), self._toggle_scope)
-        self.btn_close = self._button(QToolButton(self), self.closed.emit)
+        self.btn_prev = bar_button(QToolButton(self), lambda: self.stepped.emit(-1))
+        self.btn_next = bar_button(QToolButton(self), lambda: self.stepped.emit(1))
+        self.btn_scope = bar_button(ScopeButton(self), self._toggle_scope)
+        self.btn_close = bar_button(QToolButton(self), self.closed.emit)
         lay.addWidget(self.glass)
         lay.addWidget(self.field, 1)
         for button in (self.btn_prev, self.btn_next, self.btn_scope, self.btn_close):
             lay.addWidget(button)
-
-    def _button(self, button: QToolButton, slot) -> QToolButton:
-        """Makes button an icon button like the toolbar's that calls slot when clicked."""
-        button.setIconSize(icons.ICON_SIZE)
-        button.setFixedSize(BAR_CONTROL, BAR_CONTROL)
-        button.setProperty("hoverRadius", BAR_RADIUS)
-        button.setCursor(Qt.PointingHandCursor)
-        button.clicked.connect(slot)
-        return button
 
     def apply_theme(self, theme: Theme) -> None:
         """Draws the icons in theme's colours."""
@@ -433,6 +424,7 @@ class SearchResults(QScrollArea):
 
     @property
     def theme(self) -> Theme:
+        """The theme the rows, scroll bar and shadow are drawn in."""
         return self.rows.theme
 
     @theme.setter
@@ -443,10 +435,12 @@ class SearchResults(QScrollArea):
 
     @property
     def entries(self) -> list[tuple]:
+        """The rows shown, as set by set_entries()."""
         return self.rows.entries
 
     @property
     def current(self) -> int:
+        """The index of the current match."""
         return self.rows.current
 
     def setFont(self, font: QFont) -> None:
@@ -506,13 +500,9 @@ class SearchResults(QScrollArea):
             self._set_height(target)
             return
         opening = target > start
-
-        def step(v: float) -> None:
-            self._set_height(start + (target - start) * v)
-
-        self._height_tween = motion.Tween(self, motion.POP_IN_MS + 60 if opening else motion.POP_OUT_MS + 40,
-                                          step, easing=QEasingCurve.OutCubic if opening else QEasingCurve.InOutCubic)
-        self._height_tween.start()
+        duration = motion.POP_IN_MS + 60 if opening else motion.POP_OUT_MS + 40
+        easing = QEasingCurve.OutCubic if opening else QEasingCurve.InOutCubic
+        self._height_tween = motion.ease(self, start, target, duration, self._set_height, easing=easing)
 
     def _set_height(self, height: float) -> None:
         self._height = height

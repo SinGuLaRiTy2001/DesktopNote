@@ -20,8 +20,9 @@ from .controls import SegmentedControl, TextSizeSlider
 from .dates import default_due, reminder_state
 from .i18n import tr
 from .instance import COMMAND_PREFIX, SERVER_NAME, claim
+from .menus import GlassMenu, glass_menu
 from .models import Item, Note
-from .note_window import GlassMenu, NoteWindow, glass_menu
+from .note_window import NoteWindow
 from .popups import GlassToolTip
 from .storage import Store, data_dir
 from .theme import DARK, FONT_FAMILIES, LIGHT, WINDOW_RADIUS, Theme, menu_qss, nearest_text_scale, tag_color

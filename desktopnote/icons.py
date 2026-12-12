@@ -41,7 +41,6 @@ _PATHS: dict[str, str] = {
     "pencil": (
         f'<path {_STROKE} d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/><path {_STROKE} d="M13.5 6.5l4 4"/>'
     ),
-    "check": f'<path {_stroke(2.2)} d="M5 12.5l4.5 4.5L19 7.5"/>',
     "ellipsis": (
         '<circle cx="5.5" cy="12" r="1.7" fill="{c}"/><circle cx="12" cy="12" r="1.7" fill="{c}"/>'
         '<circle cx="18.5" cy="12" r="1.7" fill="{c}"/>'
@@ -66,24 +65,9 @@ _PATHS: dict[str, str] = {
         f'<path {_STROKE} d="M4 15.5V6a2.5 2.5 0 0 1 2.5-2.5h9M10.5 11.5h6M10.5 15.5h4"/>'
     ),
     "search": f'<circle {_STROKE} cx="10.5" cy="10.5" r="6"/><path {_STROKE} d="M15 15l5 5"/>',
-    "circle": '<circle cx="12" cy="12" r="8" fill="{c}" stroke="rgba(0,0,0,.18)" stroke-width="1"/>',
     "settings": (
         f'<path {_STROKE} d="M4 7.5h8.5M16.5 7.5H20M4 16.5h3.5M11.5 16.5H20"/>'
         f'<circle {_STROKE} cx="14.5" cy="7.5" r="2"/><circle {_STROKE} cx="9.5" cy="16.5" r="2"/>'
-    ),
-    "theme_auto": (
-        f'<circle {_STROKE} cx="12" cy="12" r="8"/><path fill="{{c}}" d="M12 4a8 8 0 0 1 0 16z"/>'
-    ),
-    "sun": (
-        f'<circle {_STROKE} cx="12" cy="12" r="3.8"/>'
-        f'<path {_STROKE} d="M12 3v1.8M12 19.2V21M3 12h1.8M19.2 12H21M5.6 5.6l1.3 1.3M17.1 17.1l1.3 1.3'
-        f'M5.6 18.4l1.3-1.3M17.1 6.9l1.3-1.3"/>'
-    ),
-    "moon": f'<path {_STROKE} d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
-    "globe": (
-        f'<circle {_STROKE} cx="12" cy="12" r="8.5"/>'
-        f'<path {_STROKE} d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5'
-        f'M12 3.5C9.6 6 8.5 8.8 8.5 12s1.1 6 3.5 8.5"/>'
     ),
     "power": f'<path {_STROKE} d="M12 3.5v8M7.2 6.3a7.5 7.5 0 1 0 9.6 0"/>',
     "folder": (

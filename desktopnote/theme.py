@@ -211,7 +211,7 @@ LIGHT = Theme(
     pill_shade="#000000",
     pill_alpha=(0.48, 0.56),
     glow_ref="#E6E6E8",
-    glow_delta_e=20.0,  # The strength of the earlier hand-tuned glows.
+    glow_delta_e=20.0,
     menu_bg="rgba(246,246,248,0.97)",
     menu_hover="rgba(0,0,0,0.07)",
     well="rgba(0,0,0,0.05)",
@@ -329,6 +329,7 @@ def glow_color(t: Theme, color: str | None) -> QColor | None:
     glow_hex = QColor.fromHslF(max(hue, 0.0), sat, light).name()
 
     def keeps_contrast(alpha: float) -> bool:
+        """Returns whether the pill and title stay readable over the glow at strength alpha."""
         worst = WORST_GLASS[t.dark]
         pill_bg = blend(glow_hex, alpha * GLOW_PILL_FACTOR, worst)
         title_bg = blend(glow_hex, alpha * GLOW_TITLE_FACTOR, worst)

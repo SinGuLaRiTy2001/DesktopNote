@@ -96,13 +96,7 @@ class GlassToolTip(QWidget):
         """Eases the window opacity to ``target``, then calls ``on_done`` if given."""
         if self._tween is not None:
             self._tween.stop()
-        start = self.windowOpacity()
-
-        def step(v: float) -> None:
-            self.setWindowOpacity(start + (target - start) * v)
-
-        self._tween = motion.Tween(self, duration, step, on_done)
-        self._tween.start()
+        self._tween = motion.ease(self, self.windowOpacity(), target, duration, self.setWindowOpacity, on_done)
 
     def show_for(self, owner: QWidget, text: str) -> None:
         """Shows ``text`` near the cursor for ``owner``, kept on screen, and fades it in."""
@@ -142,10 +136,9 @@ class GlassToolTip(QWidget):
                 return False  # Nothing to show, or a menu, which keeps its native behaviour.
             self.show_for(obj, text)
             return True  # Swallowed, so no native tooltip appears.
-        if self.owner is not None and obj is self.owner and kind in (
-                QEvent.Leave, QEvent.MouseButtonPress, QEvent.Wheel, QEvent.Hide, QEvent.KeyPress):
-            self.hide_tip()
-        elif kind == QEvent.ApplicationDeactivate and self.owner is not None:
+        owner_left = obj is self.owner and kind in (
+            QEvent.Leave, QEvent.MouseButtonPress, QEvent.Wheel, QEvent.Hide, QEvent.KeyPress)
+        if self.owner is not None and (owner_left or kind == QEvent.ApplicationDeactivate):
             self.hide_tip()
         return False
 
@@ -524,17 +517,10 @@ class HalfHourTimeEdit(QTimeEdit):
         target = 1.0 if self._hovered or self.hasFocus() else 0.0
         if self._tween is not None:
             self._tween.stop()
-        start = self._level
-        if start == target:
+        if self._level == target:
             return
-
-        def step(v: float) -> None:
-            self._level = start + (target - start) * v
-            self.update()
-
-        duration = motion.HoverFx.IN_MS if target > start else motion.HoverFx.OUT_MS
-        self._tween = motion.Tween(self, duration, step)
-        self._tween.start()
+        duration = motion.HoverFx.IN_MS if target > self._level else motion.HoverFx.OUT_MS
+        self._tween = motion.ease_attr(self, "_level", target, duration)
 
     def enterEvent(self, e):
         super().enterEvent(e)
@@ -703,11 +689,11 @@ class DateTimePopup(GlassPopup):
 
 
 # --- Colour popup ------------------------------------------------------------
-class _SVField(QWidget):
-    """Saturation (x) and value (y) square for the picker's current hue.
+class _PickArea(QWidget):
+    """An area of the colour picker that sets part of the colour from where it is pressed or dragged.
 
     Signals:
-        changed: Emitted after a press or drag has updated the picker's saturation and value.
+        changed: Emitted after a press or drag has updated the picker's colour.
     """
 
     changed = Signal()
@@ -715,6 +701,24 @@ class _SVField(QWidget):
     def __init__(self, picker: "ColorPopup", parent=None):
         super().__init__(parent)
         self.picker = picker
+
+    def _set_from(self, pos) -> None:
+        """Sets the picker's colour from a position in the area."""
+        raise NotImplementedError
+
+    def mousePressEvent(self, e):
+        self._set_from(e.position())
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            self._set_from(e.position())
+
+
+class _SVField(_PickArea):
+    """Saturation (x) and value (y) square for the picker's current hue."""
+
+    def __init__(self, picker: "ColorPopup", parent=None):
+        super().__init__(picker, parent)
         self.setFixedSize(216, 132)
         self.setCursor(Qt.CrossCursor)
 
@@ -723,13 +727,6 @@ class _SVField(QWidget):
         self.picker.s = min(1.0, max(0.0, pos.x() / self.width()))
         self.picker.v = min(1.0, max(0.0, 1.0 - pos.y() / self.height()))
         self.changed.emit()
-
-    def mousePressEvent(self, e):
-        self._set_from(e.position())
-
-    def mouseMoveEvent(self, e):
-        if e.buttons() & Qt.LeftButton:
-            self._set_from(e.position())
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -751,18 +748,11 @@ class _SVField(QWidget):
         _knob(p, QPointF(self.picker.s * rect.width(), (1.0 - self.picker.v) * rect.height()), self.picker.color())
 
 
-class _HueStrip(QWidget):
-    """Horizontal rainbow strip that sets the picker's hue.
-
-    Signals:
-        changed: Emitted after a press or drag has updated the picker's hue.
-    """
-
-    changed = Signal()
+class _HueStrip(_PickArea):
+    """Horizontal rainbow strip that sets the picker's hue."""
 
     def __init__(self, picker: "ColorPopup", parent=None):
-        super().__init__(parent)
-        self.picker = picker
+        super().__init__(picker, parent)
         self.setFixedSize(216, 14)
         self.setCursor(Qt.PointingHandCursor)
 
@@ -770,13 +760,6 @@ class _HueStrip(QWidget):
         """Sets the picker's hue from a horizontal position on the strip."""
         self.picker.h = min(0.999, max(0.0, pos.x() / self.width()))
         self.changed.emit()
-
-    def mousePressEvent(self, e):
-        self._set_from(e.position())
-
-    def mouseMoveEvent(self, e):
-        if e.buttons() & Qt.LeftButton:
-            self._set_from(e.position())
 
     def paintEvent(self, _):
         p = QPainter(self)

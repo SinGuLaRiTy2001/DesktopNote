@@ -69,6 +69,11 @@ def note(x: int = 300, y: int = 200, w: int = 300, h: int = 260, title: str = ""
     """Returns a pinned note dict in the notes.json format.
 
     Args:
+        x: Left edge in logical pixels.
+        y: Top edge in logical pixels.
+        w: Width in logical pixels.
+        h: Height in logical pixels.
+        title: The note's title.
         items: (type, text) or (type, text, extra_fields) tuples, one per item.
         **extra: Further note fields, e.g. tint="sky".
     """

@@ -24,12 +24,23 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QScrollArea,
+    QToolButton,
     QWidget,
 )
 
-from . import motion, win_effects
+from . import icons, motion, win_effects
 from .i18n import tr
-from .theme import TAGS, TEXT_SCALES, Theme, css_color, is_hex
+from .theme import BAR_CONTROL, BAR_RADIUS, TAGS, TEXT_SCALES, Theme, css_color, is_hex
+
+
+def bar_button(button: QToolButton, slot) -> QToolButton:
+    """Makes button an icon button of a note's bottom bar that calls slot when clicked."""
+    button.setIconSize(icons.ICON_SIZE)
+    button.setFixedSize(BAR_CONTROL, BAR_CONTROL)
+    button.setProperty("hoverRadius", BAR_RADIUS)
+    button.setCursor(Qt.PointingHandCursor)
+    button.clicked.connect(slot)
+    return button
 
 
 # --- Scroll indicator --------------------------------------------------------
@@ -142,17 +153,14 @@ class OverlayScrollBar(QWidget):
         if name in self._fx:
             self._fx.pop(name).stop()
         attr = "_" + name
-        start = getattr(self, attr)
-        if start == target:
+        if getattr(self, attr) == target:
             return
 
-        def step(v: float) -> None:
-            setattr(self, attr, start + (target - start) * v)
+        def changed() -> None:
             self.setAttribute(Qt.WA_TransparentForMouseEvents, self._level < 0.5)
             self.update()
 
-        self._fx[name] = motion.Tween(self, duration, step)
-        self._fx[name].start()
+        self._fx[name] = motion.ease_attr(self, attr, target, duration, changed)
 
     def flash(self) -> None:
         """Fades the indicator in and restarts the hold timer, if there is anything to scroll."""
@@ -629,16 +637,9 @@ class TextSizeSlider(QWidget):
         if name in self._fx:
             self._fx.pop(name).stop()
         attr = "_knob_" + name
-        start = getattr(self, attr)
-        if start == target:
+        if getattr(self, attr) == target:
             return
-
-        def step(v: float) -> None:
-            setattr(self, attr, start + (target - start) * v)
-            self.update()
-
-        self._fx[name] = motion.Tween(self, duration, step)
-        self._fx[name].start()
+        self._fx[name] = motion.ease_attr(self, attr, target, duration)
 
     def _reach(self, index: int) -> None:
         """Makes ``index`` the current step, emitting ``changed`` if it is new."""
@@ -890,14 +891,7 @@ class Grabber(QWidget):
         """Eases the hover level to ``target`` over ``duration`` milliseconds."""
         if self._tween is not None:
             self._tween.stop()
-        start = self.level
-
-        def step(v: float) -> None:
-            self.level = start + (target - start) * v
-            self.update()
-
-        self._tween = motion.Tween(self, duration, step)
-        self._tween.start()
+        self._tween = motion.ease_attr(self, "level", target, duration)
 
     def enterEvent(self, e):
         self._hover_to(1.0, motion.HoverFx.IN_MS)

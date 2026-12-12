@@ -1,4 +1,4 @@
-"""A single floating glass note window, plus the app's glass menu."""
+"""A single floating glass note window."""
 from __future__ import annotations
 
 import html
@@ -14,7 +14,6 @@ from PySide6.QtGui import (
     QKeySequence,
     QLinearGradient,
     QPainter,
-    QPainterPath,
     QPen,
     QPixmap,
     QRegion,
@@ -28,7 +27,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMenu,
     QScrollArea,
     QStackedWidget,
     QTextEdit,
@@ -39,13 +37,14 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, motion, win_effects
-from .controls import Grabber, OverlayScrollBar, TagPicker
+from .controls import Grabber, OverlayScrollBar, TagPicker, bar_button
 from .dates import default_due
 from .docking import EdgeDock
 from .glass import GlassWindow
 from .history import History, State
 from .i18n import tr
 from .items import ItemRow, TitleEdit
+from .menus import glass_menu
 from .models import Item, Note, now_iso
 from .popups import ColorPopup, DateTimePopup
 from .reorder import RowReorder
@@ -59,12 +58,10 @@ from .theme import (
     BAR_INSET,
     BAR_RADIUS,
     BODY_PT,
-    MENU_RADIUS,
     WINDOW_BORDER,
     Theme,
     css_color,
     glow_color,
-    menu_qss,
     note_qss,
     tag_color,
 )
@@ -75,217 +72,6 @@ MIN_SIZE = QSize(200, 150)  # Wider where the delete confirmation needs it.
 GLOW_HEIGHT = 44  # The tag colour fades out before the first row, so text contrast holds.
 GLOW_MS = 260  # Cross-fade when the tag changes.
 FLASH_MS = 900  # Pulse when a note is picked from the tray list.
-
-
-class GlassMenu(QMenu):
-    """The app's menu: a rounded panel whose current row highlights edge to edge in soft grey.
-
-    There is one current row and the highlight moves with it at once, without
-    fading, so it never trails the cursor. Actions with the property keepOpen=True run without
-    closing the menu (settings toggles). Actions made switches with set_switch() get a
-    switch at the right edge whose knob is eased. Widget rows (tag dots, sliders) bring their own
-    hover.
-
-    Attributes:
-        theme: The theme the menu paints with; set by glass_menu() and on theme changes.
-        RADIUS: Corner radius of the panel.
-        SWITCH_W: Switch width; with SWITCH_H, the switch's proportions at menu scale.
-        SWITCH_H: Switch height.
-        SWITCH_INSET: Distance of the switch from the panel's right edge, like the other controls.
-        SWITCH_MS: Duration of the knob animation.
-    """
-
-    RADIUS = MENU_RADIUS
-    SWITCH_W, SWITCH_H = 32, 20
-    SWITCH_INSET = 14
-    SWITCH_MS = 200
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.theme: Theme | None = None
-        self._lit = None  # The highlighted (current) row.
-        self._switch_level: dict[int, float] = {}
-        self._switch_tween: dict[int, motion.Tween] = {}
-        self._over_widget = False  # Pointer on a widget row: such rows get the events, not the menu.
-        self.hovered.connect(lambda _action: self._sync_hover())
-
-    def actionEvent(self, e):
-        """Watches widget rows for Enter/Leave so the row highlight can step aside for them."""
-        super().actionEvent(e)
-        if e.type() == QEvent.ActionAdded and isinstance(e.action(), QWidgetAction):
-            w = e.action().defaultWidget()
-            if w is not None:
-                w.installEventFilter(self)
-
-    def eventFilter(self, obj, ev):
-        if ev.type() in (QEvent.Enter, QEvent.Leave):
-            self._over_widget = ev.type() == QEvent.Enter
-            self._sync_hover()
-        return False
-
-    # --- Hover ---------------------------------------------------------------
-    def _sync_hover(self) -> None:
-        """Highlights the current row, or none while the pointer is on a widget row."""
-        active = None if self._over_widget else self.activeAction()
-        if active is not None and (isinstance(active, QWidgetAction) or active.isSeparator() or not active.isEnabled()):
-            active = None
-        if active is not self._lit:
-            self._lit = active
-            self.update()
-
-    def _ease(self, levels, tweens, action, target: float, duration: int) -> None:
-        """Eases levels[id(action)] to target, keeping its running tween in tweens."""
-        key = id(action)
-        start = levels.get(key, 0.0)
-        if start == target and key not in tweens:
-            return
-        if key in tweens:
-            tweens.pop(key).stop()
-        if not self.isVisible():
-            levels[key] = target
-            return
-
-        def step(v: float) -> None:
-            levels[key] = start + (target - start) * v
-            self.update()
-
-        def done() -> None:
-            tweens.pop(key, None)
-
-        tweens[key] = motion.Tween(self, duration, step, done)
-        tweens[key].start()
-
-    def leaveEvent(self, e):
-        super().leaveEvent(e)
-        QTimer.singleShot(0, self._sync_hover)  # Qt drops the active row unless a submenu is open.
-
-    def set_switch(self, action, on: bool) -> None:
-        """Makes action a switch row, or moves its knob (eased) to the new state."""
-        action.setProperty("switch", True)
-        if id(action) not in self._switch_level:
-            self._switch_level[id(action)] = 1.0 if on else 0.0
-            self.update()
-            return
-        self._ease(self._switch_level, self._switch_tween, action, 1.0 if on else 0.0, self.SWITCH_MS)
-
-    # --- Painting ------------------------------------------------------------
-    def _panel(self) -> QPainterPath:
-        """Returns the rounded outline of the panel, inset half a pixel for a crisp border."""
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.RADIUS, self.RADIUS)
-        return path
-
-    def paintEvent(self, e):
-        """Paints the panel and row highlight under Qt's rows, then the switches over them."""
-        theme = self.theme
-        if theme is not None:  # Panel and row highlight first; Qt then draws icons and text on top.
-            p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            panel = self._panel()
-            p.fillPath(panel, css_color(theme.menu_bg))
-            p.setClipPath(panel)
-            if self._lit is not None and self._lit in self.actions():
-                row_rect = self.actionGeometry(self._lit)
-                p.fillRect(QRectF(0, row_rect.top(), self.width(), row_rect.height()), css_color(theme.menu_hover))
-            p.setClipping(False)
-            p.setPen(QPen(css_color(theme.separator), 1))
-            p.drawPath(panel)
-            p.end()
-        super().paintEvent(e)
-        if theme is None or not self._switch_level:
-            return
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        for action in self.actions():
-            if not action.property("switch") or id(action) not in self._switch_level:
-                continue
-            level = self._switch_level[id(action)]
-            row_rect = self.actionGeometry(action)
-            box = QRectF(self.width() - self.SWITCH_INSET - self.SWITCH_W,
-                         row_rect.center().y() - self.SWITCH_H / 2 + 1, self.SWITCH_W, self.SWITCH_H)
-            off, on = css_color(theme.seg_track), QColor(theme.switch_on)
-            track = QColor(*(round(x + (y - x) * level) for x, y in zip(off.getRgb(), on.getRgb())))
-            p.setPen(Qt.NoPen)
-            p.setBrush(track)
-            p.drawRoundedRect(box, self.SWITCH_H / 2, self.SWITCH_H / 2)
-            knob_d = self.SWITCH_H - 4
-            knob = QRectF(box.left() + 2 + level * (self.SWITCH_W - 4 - knob_d), box.top() + 2, knob_d, knob_d)
-            p.setBrush(QColor(0, 0, 0, 30))
-            p.drawEllipse(knob.adjusted(-0.5, 0, 0.5, 1))
-            p.setBrush(QColor(255, 255, 255))
-            p.drawEllipse(knob)
-
-    def _keep_open(self, action) -> bool:
-        """Triggers a keepOpen action without closing the menu; returns whether it did."""
-        if action is None or not action.isEnabled() or action.menu() is not None or not action.property("keepOpen"):
-            return False
-        action.trigger()
-        return True
-
-    def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self._keep_open(self.actionAt(e.position().toPoint())):
-            e.accept()
-            return
-        super().mouseReleaseEvent(e)
-
-    def keyPressEvent(self, e):
-        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and self._keep_open(self.activeAction()):
-            e.accept()
-            return
-        super().keyPressEvent(e)
-
-    def showEvent(self, e):
-        """Resets the highlight and pops the menu in, gliding towards the cursor's side."""
-        super().showEvent(e)
-        self._lit = None  # A fresh highlight for each opening.
-        above = self.y() < QCursor.pos().y()  # Popped up above the cursor: rises into place.
-        motion.pop_in(self, dy=6 if above else -6)
-
-    def hideEvent(self, e):
-        """Leaves a fading ghost behind and refreshes the parent menu's highlight."""
-        motion.Ghost.from_render(self, self.RADIUS)
-        motion.stop(self)
-        super().hideEvent(e)
-        parent = self.parentWidget()
-        if isinstance(parent, GlassMenu):  # A submenu closed, so its row may no longer be active.
-            QTimer.singleShot(0, parent._sync_hover)
-
-    def mousePressEvent(self, e):
-        """Passes a press outside every open menu on to the note under it."""
-        # Such a press closes the menus and is used up by doing so.
-        if not any(m.isVisible() and m.geometry().contains(e.globalPosition().toPoint())
-                   for m in QApplication.topLevelWidgets() if isinstance(m, QMenu)):
-            self._hand_click_to_note(e.globalPosition().toPoint())
-        super().mousePressEvent(e)
-
-    @staticmethod
-    def _hand_click_to_note(pos: QPoint) -> None:
-        """Activates the note at pos before the menu hides.
-
-        A click on a note that closes the menu is used up by the menu, and once the menu hides
-        Windows gives focus back to the app that was active before, which then comes to the front
-        over the note (and flashes, even if the note is raised again right after). Activating the
-        note now lets focus pass straight from the menu to the note.
-        """
-        target = QApplication.widgetAt(pos)  # Can be None while a popup grabs the mouse.
-        note = target.window() if target is not None else None
-        if not isinstance(note, NoteWindow):
-            under = [w for w in QApplication.topLevelWidgets()
-                     if isinstance(w, NoteWindow) and w.isVisible() and w.frameGeometry().contains(pos)]
-            note = under[-1] if under else None
-        if note is not None:
-            note.raise_()
-            note.activateWindow()
-
-
-def glass_menu(theme: Theme, parent: QWidget) -> QMenu:
-    """Returns a new frameless, translucent GlassMenu styled with theme."""
-    menu = GlassMenu(parent)
-    menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-    menu.setAttribute(Qt.WA_TranslucentBackground)
-    menu.setStyleSheet(menu_qss(theme))
-    menu.theme = theme
-    return menu
 
 
 class _HeaderGlass(QWidget):
@@ -415,15 +201,8 @@ class _ModeSlot(QWidget):
     def _ease_hover(self, target: float) -> None:
         if self._hover_tween is not None:
             self._hover_tween.stop()
-        start = self._hover
-
-        def step(v: float) -> None:
-            self._hover = start + (target - start) * v
-            self.update()
-
-        duration = motion.HoverFx.IN_MS if target > start else motion.HoverFx.OUT_MS
-        self._hover_tween = motion.Tween(self, duration, step)
-        self._hover_tween.start()
+        duration = motion.HoverFx.IN_MS if target > self._hover else motion.HoverFx.OUT_MS
+        self._hover_tween = motion.ease_attr(self, "_hover", target, duration)
 
     def paintEvent(self, _):
         """Paints the shared hover background behind the buttons."""
@@ -525,7 +304,28 @@ class NoteWindow(GlassWindow):
         root.setSpacing(0)
         outer.addLayout(root, 1)
 
-        # Top bar, with the drag handle in the middle.
+        self._build_top_bar(root)
+        self._build_title(root)
+        self._build_content(root)
+        self._build_results(outer)
+        self._build_bottom(outer)
+
+        for item in note.items:
+            self._add_row(item)
+        QShortcut(QKeySequence("Ctrl+E"), self, self.toggle_editing)
+        QShortcut(QKeySequence.Undo, self, self.undo)
+        QShortcut(QKeySequence.Redo, self, self.redo)
+        QShortcut(QKeySequence.Find, self, self.open_search)
+
+        self.apply_theme(theme)
+        self.setGeometry(note.x, note.y, note.w, note.h)
+        self.set_editing(False)
+        self.retranslate()
+        motion.HoverFx.attach(self)
+
+    # --- UI ------------------------------------------------------------------
+    def _build_top_bar(self, root: QVBoxLayout) -> None:
+        """Builds the top bar: the drag handle, centred on the window, and the pin mark."""
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         self.pin_mark = QLabel(self)
@@ -535,11 +335,11 @@ class NoteWindow(GlassWindow):
         self.pin_mark.setSizePolicy(policy)
         self._pin_fx = motion.ShiftFade(self.pin_mark)
         self.pin_mark.setGraphicsEffect(self._pin_fx)
-        self._pin_shown = note.pinned
+        self._pin_shown = self.note.pinned
         self._pin_tween: motion.Tween | None = None
-        self._pin_fx.set(1.0 if note.pinned else 0.0)
-        self.pin_mark.setVisible(note.pinned)
-        self.grabber = Grabber(theme, self)
+        self._pin_fx.set(1.0 if self.note.pinned else 0.0)
+        self.pin_mark.setVisible(self.note.pinned)
+        self.grabber = Grabber(self.theme, self)
         # The pin takes 18 px on the right and this spacing 16 px on the left: with root margins of
         # 7 px left and 5 px right, this centres the grabber on the window, not the content area.
         top.addSpacing(16)
@@ -549,9 +349,10 @@ class NoteWindow(GlassWindow):
         top.addWidget(self.pin_mark)
         root.addLayout(top)
 
-        # Optional title: always offered while editing, otherwise shown only when filled in.
-        self.title_edit = TitleEdit(note.title, self)
-        self.title_edit.set_text_scale(text_scale)
+    def _build_title(self, root: QVBoxLayout) -> None:
+        """Builds the optional title: always offered while editing, otherwise shown only when filled in."""
+        self.title_edit = TitleEdit(self.note.title, self)
+        self.title_edit.set_text_scale(self.text_scale)
         self.title_edit.textEdited.connect(self._on_title)
         self.title_edit.submitted.connect(self._title_submitted)
         self.title_edit.escapePressed.connect(lambda: self.set_editing(False))
@@ -563,12 +364,13 @@ class NoteWindow(GlassWindow):
         title_lay.addWidget(self.title_edit)
         root.addWidget(self.title_box)
 
-        # Scrollable content.
+    def _build_content(self, root: QVBoxLayout) -> None:
+        """Builds the scrollable rows with their empty-note hint, scroll bar, reordering and selection."""
         self.scroll = QScrollArea(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        # OverlayScrollBar is used instead, because it takes no width.
+        # Replaced by an OverlayScrollBar, which takes no width.
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.content = QWidget()
         self.content_lay = QVBoxLayout(self.content)
@@ -599,7 +401,7 @@ class NoteWindow(GlassWindow):
         self.content_lay.addStretch(1)
         self.scroll.setWidget(self.content)
         root.addWidget(self.scroll, 1)
-        self.scroll_indicator = OverlayScrollBar(self.scroll, theme)
+        self.scroll_indicator = OverlayScrollBar(self.scroll, self.theme)
         # Rows keep their highlight while the content bounces, then follow the cursor.
         self.scroll_indicator.settled.connect(lambda: [row.sync_hover() for row in self.rows])
         self.header_glass = _HeaderGlass(self)
@@ -617,8 +419,9 @@ class NoteWindow(GlassWindow):
         self._caret_check.timeout.connect(self._follow_caret)
         self.title_edit.installEventFilter(self)
 
-        # The matches in all notes, rising from the separator while the find bar searches them.
-        self.results = SearchResults(theme, self)
+    def _build_results(self, outer: QVBoxLayout) -> None:
+        """Builds the all-notes search results, which rise from the separator, and the separator."""
+        self.results = SearchResults(self.theme, self)
         self.results.hovered.connect(lambda index: self._go_to(index))
         self.results.chosen.connect(self._open_result)
         self.sep = QFrame(self)
@@ -632,7 +435,8 @@ class NoteWindow(GlassWindow):
         ends.addWidget(self.sep)
         outer.addLayout(ends)
 
-        # Bottom bar: the toolbar, the delete confirmation or the find bar.
+    def _build_bottom(self, outer: QVBoxLayout) -> None:
+        """Builds the bottom bar: the toolbar, the delete confirmation or the find bar."""
         self.bottom = QStackedWidget(self)
         self.bottom.setObjectName("bottomBar")
         self.bottom.setFixedHeight(BAR_INSET + BAR_CONTROL + BAR_BOTTOM)
@@ -655,20 +459,6 @@ class NoteWindow(GlassWindow):
         self._research = QTimer(self, singleShot=True, interval=0)  # Text changed while searching.
         self._research.timeout.connect(lambda: self._search(keep=True))
 
-        for item in note.items:
-            self._add_row(item)
-        QShortcut(QKeySequence("Ctrl+E"), self, self.toggle_editing)
-        QShortcut(QKeySequence.Undo, self, self.undo)
-        QShortcut(QKeySequence.Redo, self, self.redo)
-        QShortcut(QKeySequence.Find, self, self.open_search)
-
-        self.apply_theme(theme)
-        self.setGeometry(note.x, note.y, note.w, note.h)
-        self.set_editing(False)
-        self.retranslate()
-        motion.HoverFx.attach(self)
-
-    # --- UI ------------------------------------------------------------------
     def retranslate(self) -> None:
         """Applies all texts again in the current language."""
         for button, key in ((self.btn_text, "note.add_text"), (self.btn_todo, "note.add_todo"),
@@ -699,16 +489,6 @@ class NoteWindow(GlassWindow):
         pencil = icons.inline_img("pencil", self.theme.secondary, round(15 * icon_scale), lift=2.0)
         self.placeholder.setText(html.escape(tr("note.placeholder_view")).replace("{icon}", pencil))
 
-    def _tool(self, slot) -> QToolButton:
-        """Returns a toolbar icon button that calls slot when clicked."""
-        button = QToolButton(self)
-        button.setIconSize(icons.ICON_SIZE)
-        button.setFixedSize(BAR_CONTROL, BAR_CONTROL)
-        button.setProperty("hoverRadius", BAR_RADIUS)
-        button.setCursor(Qt.PointingHandCursor)
-        button.clicked.connect(slot)
-        return button
-
     @staticmethod
     def _bar_text_button(button: QToolButton) -> QToolButton:
         """Gives a text button of the bottom bar the bar's height and corners."""
@@ -722,14 +502,14 @@ class NoteWindow(GlassWindow):
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(BAR_INSET, BAR_INSET, BAR_INSET, BAR_BOTTOM)
         lay.setSpacing(2)
-        self.btn_text = self._tool(lambda: self.add_item("text"))
-        self.btn_todo = self._tool(lambda: self.add_item("todo"))
-        self.btn_reminder = self._tool(lambda: self.add_item("reminder"))
-        self.btn_edit = self._tool(lambda: self.set_editing(True))
+        self.btn_text = bar_button(QToolButton(self), lambda: self.add_item("text"))
+        self.btn_todo = bar_button(QToolButton(self), lambda: self.add_item("todo"))
+        self.btn_reminder = bar_button(QToolButton(self), lambda: self.add_item("reminder"))
+        self.btn_edit = bar_button(QToolButton(self), lambda: self.set_editing(True))
         self.btn_done = self._bar_text_button(QToolButton(self))
         self.btn_done.setObjectName("doneButton")
         self.btn_done.clicked.connect(lambda: self.set_editing(False))
-        self.btn_more = self._tool(self._show_menu)
+        self.btn_more = bar_button(QToolButton(self), self._show_menu)
         self._add_fx = []
         for w in (self.btn_text, self.btn_todo, self.btn_reminder):
             lay.addWidget(w)

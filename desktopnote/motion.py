@@ -125,6 +125,46 @@ class Tween:
                 self.on_done()
 
 
+def ease(parent: QObject, start: float, target: float, duration: int, apply, on_done=None,
+         easing=EASE_OUT) -> Tween:
+    """Starts and returns a tween that calls apply with values eased from start to target.
+
+    Args:
+        parent: The tween's parent; the tween stops when it is deleted.
+        start: The first value.
+        target: The last value.
+        duration: Length of the transition in milliseconds.
+        apply: Called with each value.
+        on_done: Optional callable invoked once the target is reached.
+        easing: The easing curve.
+    """
+    tween = Tween(parent, duration, lambda v: apply(start + (target - start) * v), on_done, easing)
+    tween.start()
+    return tween
+
+
+def ease_attr(obj: QObject, attr: str, target: float, duration: int, on_change=None, on_done=None,
+              easing=EASE_OUT) -> Tween:
+    """Starts and returns a tween that eases obj's attribute attr to target.
+
+    Args:
+        obj: The object that owns the attribute; also the tween's parent.
+        attr: The attribute's name.
+        target: The attribute's last value.
+        duration: Length of the transition in milliseconds.
+        on_change: Called after each change; defaults to obj.update.
+        on_done: Optional callable invoked once the target is reached.
+        easing: The easing curve.
+    """
+    on_change = on_change or obj.update
+
+    def apply(value: float) -> None:
+        setattr(obj, attr, value)
+        on_change()
+
+    return ease(obj, getattr(obj, attr), target, duration, apply, on_done, easing)
+
+
 def display_frame_ms() -> int:
     """Returns the frame time of the fastest screen in ms, between 4 (240 Hz) and FRAME_MS."""
     rate = max((screen.refreshRate() for screen in QGuiApplication.screens()), default=60.0)
@@ -428,18 +468,24 @@ def fold(w: QWidget, visible: bool, duration: int = ITEM_IN_MS) -> None:
     _run_item_tween(w, Tween(w, duration, step, done))
 
 
+def _retire(w: QWidget) -> QGraphicsOpacityEffect:
+    """Makes a widget that is about to be removed inert and returns an opacity effect set on it."""
+    w.blockSignals(True)
+    w.setAttribute(Qt.WA_TransparentForMouseEvents)
+    if w.focusWidget() is not None:
+        w.focusWidget().clearFocus()
+    effect = QGraphicsOpacityEffect(w)
+    w.setGraphicsEffect(effect)
+    return effect
+
+
 def collapse_out(w: QWidget, duration: int = ITEM_OUT_MS) -> None:
     """Fades a layout widget out while its height shrinks to zero, then deletes it.
 
     The widget is inert meanwhile; callers drop it from their own bookkeeping at once.
     """
-    w.blockSignals(True)
-    w.setAttribute(Qt.WA_TransparentForMouseEvents)
-    if w.focusWidget() is not None:
-        w.focusWidget().clearFocus()
     h = w.height()
-    effect = QGraphicsOpacityEffect(w)
-    w.setGraphicsEffect(effect)
+    effect = _retire(w)
 
     def step(v: float) -> None:
         w.setMaximumHeight(round(h * (1.0 - v)))
@@ -497,13 +543,8 @@ def fade_out(w: QWidget, duration: int = ITEM_DELETE_MS) -> None:
         w: The widget to remove.
         duration: Length of the animation in milliseconds.
     """
-    w.blockSignals(True)
-    w.setAttribute(Qt.WA_TransparentForMouseEvents)
-    if w.focusWidget() is not None:
-        w.focusWidget().clearFocus()
     h = w.height()
-    effect = QGraphicsOpacityEffect(w)
-    w.setGraphicsEffect(effect)
+    effect = _retire(w)
     fade, close = QEasingCurve(QEasingCurve.OutCubic), QEasingCurve(QEasingCurve.InOutCubic)
 
     def step(v: float) -> None:
@@ -762,11 +803,4 @@ class HoverFx(QObject):
         """Eases b's hover level from its current value to target."""
         if b._hover_tween is not None:
             b._hover_tween.stop()
-        start = b._hover_level
-
-        def step(v: float) -> None:
-            b._hover_level = start + (target - start) * v
-            b.update()
-
-        b._hover_tween = Tween(b, duration, step)
-        b._hover_tween.start()
+        b._hover_tween = ease_attr(b, "_hover_level", target, duration)

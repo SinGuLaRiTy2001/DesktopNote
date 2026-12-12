@@ -1,4 +1,4 @@
-"""Crash-safe JSON persistence in %APPDATA%\\DesktopNote."""
+r"""Crash-safe JSON persistence in %APPDATA%\DesktopNote."""
 from __future__ import annotations
 
 import contextlib
@@ -36,10 +36,10 @@ class DataFolderBusy(OSError):
 
 
 def data_dir() -> Path:
-    """Returns the data folder, creating it if needed.
+    r"""Returns the data folder, creating it if needed.
 
     The ``DESKTOPNOTE_HOME`` environment variable overrides the default of
-    ``%APPDATA%\\DesktopNote`` (or ``~/DesktopNote`` when APPDATA is not set).
+    ``%APPDATA%\DesktopNote`` (or ``~/DesktopNote`` when APPDATA is not set).
     """
     base = os.environ.get("DESKTOPNOTE_HOME") or os.path.join(
         os.environ.get("APPDATA", str(Path.home())), "DesktopNote"
