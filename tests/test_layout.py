@@ -5,15 +5,18 @@ Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget  # noqa: E402
 
-from desktopnote import i18n  # noqa: E402
-from desktopnote.items import ItemRow  # noqa: E402
+from desktopnote import i18n, win_effects  # noqa: E402
+from desktopnote.items import ItemRow, LeadButton  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
 from desktopnote.theme import BAR_BOTTOM, BAR_CONTROL, BAR_INSET, BAR_RADIUS, DARK, LIGHT, TEXT_SCALES  # noqa: E402
@@ -111,6 +114,38 @@ class ItemLeadTest(unittest.TestCase):
             finally:
                 win.close()
                 win.deleteLater()
+
+
+class LeadSwitchTest(unittest.TestCase):
+    """Clicking a lead plays the tick switch; an overdue reminder's warning darkens instead of a circle."""
+
+    def test_a_click_plays_the_switch_and_ends_on_the_new_icon(self):
+        win = NoteWindow(Note(items=[Item(type="todo", text="One")]), LIGHT, 60, 1.0)
+        try:
+            win.show()
+            _app.processEvents()
+            lead = win.rows[0].lead
+            with mock.patch.object(win_effects, "animation_effects_on", return_value=True):
+                lead.click()
+            self.assertIsNotNone(lead._old, "the old icon stays while the switch plays")
+            QTest.qWait(LeadButton.TOGGLE_MS + 150)
+            self.assertIsNone(lead._old)
+            self.assertEqual(lead._icon[0], "checkbox_on")
+        finally:
+            win.close()
+            win.deleteLater()
+
+    def test_the_warning_has_no_hover_circle(self):
+        due = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        win = NoteWindow(Note(items=[Item(type="reminder", text="Late", due=due)]), LIGHT, 60, 1.0)
+        try:
+            lead = win.rows[0].lead
+            self.assertTrue(lead.solo)
+            self.assertIs(lead.property("hoverFill"), False)
+            self.assertTrue(hasattr(lead, "_hover_level"), "the hover still eases, to darken the icon")
+        finally:
+            win.close()
+            win.deleteLater()
 
 
 if __name__ == "__main__":

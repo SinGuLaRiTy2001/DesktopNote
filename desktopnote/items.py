@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, motion
+from . import icons, motion, win_effects
 from .dates import format_due, humanize_delta, reminder_state
 from .i18n import tr
 from .models import Item
@@ -383,6 +383,147 @@ class HoldDeleteButton(QToolButton):
                   -round(self.progress * 360 * 16))
 
 
+class LeadButton(QToolButton):
+    """The icon left of a to-do's or reminder's text, which ticks the item off.
+
+    Ticking pops a grey disc in where the icon was and draws the tick on it; unticking erases the
+    tick, lets the disc go and pops the icon back. Without a hover circle (solo), the icon darkens
+    under the pointer instead.
+
+    Attributes:
+        solo: Whether the icon darkens on hover in place of the hover circle.
+    """
+
+    TOGGLE_MS = 460
+    DARKEN = 140  # QColor.darker() factor of a solo icon at full hover.
+    POP = QEasingCurve(QEasingCurve.OutBack)  # The incoming icon or disc overshoots a little.
+    # The tick on the disc, on the icons' 24-unit grid, as in the "checkbox_on" icon.
+    DISC = (12.0, 12.0, 9.3)
+    TICK = ((7.8, 12.3), (10.6, 15.1), (16.2, 9.3))
+    TICK_WIDTH = 2.2
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.solo = False
+        self._icon: tuple | None = None  # (name, colour, size, dy).
+        self._old: tuple | None = None  # The icon being replaced, while the switch plays.
+        self._t = 1.0
+        self._tween: motion.Tween | None = None
+
+    def set_solo(self, solo: bool) -> None:
+        """Turns the hover circle off (solo: the icon darkens instead) or back on."""
+        if solo != self.solo:
+            self.solo = solo
+            self.setProperty("hoverFill", not solo)
+            self.update()
+
+    def show_icon(self, name: str, color: str, size: int, dy: float, animate: bool) -> None:
+        """Shows icon name in color at size px, dy px lower; plays the tick switch when animate is set."""
+        new = (name, color, size, dy)
+        if new == self._icon:
+            return
+        old, self._icon = self._icon, new
+        if self._tween is not None:
+            self._tween.stop()
+        ticking = old is not None and "checkbox_on" in (old[0], name) and old[0] != name
+        if animate and ticking and self.isVisible() and win_effects.animation_effects_on():
+            self._old, self._t = old, 0.0
+
+            def step(v: float) -> None:
+                self._t = v
+                self.update()
+
+            def done() -> None:
+                self._old = None
+                self.update()
+
+            self._tween = motion.Tween(self, self.TOGGLE_MS, step, done, easing=QEasingCurve.Linear)
+            self._tween.start()
+        else:
+            self._old, self._t = None, 1.0
+        self.update()
+
+    @staticmethod
+    def _phase(t: float, start: float, end: float) -> float:
+        return min(1.0, max(0.0, (t - start) / (end - start)))
+
+    def paintEvent(self, e):
+        if not self.solo:
+            super().paintEvent(e)  # The pressed background from the style sheet; the icon is drawn here.
+        if self._icon is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        centre = QPointF(self.width() / 2, self.height() / 2)
+        if self._old is None:
+            self._draw_icon(p, self._icon, centre, 1.0, 1.0)
+            return
+        t, in_cubic = self._t, QEasingCurve(QEasingCurve.InCubic)
+        if self._icon[0] == "checkbox_on":  # Ticking: the icon goes, the disc pops in, the tick draws.
+            gone = in_cubic.valueForProgress(self._phase(t, 0.0, 0.4))
+            self._draw_icon(p, self._old, centre, 1.0 - 0.35 * gone, 1.0 - gone)
+            disc = self._phase(t, 0.2, 0.75)
+            tick = QEasingCurve(QEasingCurve.OutCubic).valueForProgress(self._phase(t, 0.45, 1.0))
+            pop = 0.4 + 0.6 * self.POP.valueForProgress(disc)
+            self._draw_tick(p, self._icon, centre, pop, min(1.0, 3 * disc), tick)
+        else:  # Unticking: the tick erases, the disc goes, the icon pops back.
+            tick = 1.0 - in_cubic.valueForProgress(self._phase(t, 0.0, 0.35))
+            gone = in_cubic.valueForProgress(self._phase(t, 0.15, 0.55))
+            self._draw_tick(p, self._old, centre, 1.0 - 0.4 * gone, 1.0 - gone, tick)
+            back = self._phase(t, 0.4, 1.0)
+            self._draw_icon(p, self._icon, centre, 0.6 + 0.4 * self.POP.valueForProgress(back), min(1.0, 2 * back))
+
+    def _draw_icon(self, p: QPainter, icon: tuple, centre: QPointF, scale: float, opacity: float) -> None:
+        """Draws icon scaled about centre, as vectors so it centres exactly at any display scaling.
+
+        A solo icon darkens with the hover.
+        """
+        name, color, size, dy = icon
+        layers = [(color, 1.0)]
+        hover = getattr(self, "_hover_level", 0.0) if self.solo else 0.0
+        if hover > 0.0:
+            layers.append((QColor(color).darker(self.DARKEN).name(), hover))
+        for shade, alpha in layers:
+            p.save()
+            p.translate(centre)
+            p.scale(scale, scale)
+            p.setOpacity(opacity * alpha)
+            icons.renderer(name, shade).render(p, QRectF(-size / 2, -size / 2 + dy, size, size))
+            p.restore()
+
+    def _draw_tick(self, p: QPainter, icon: tuple, centre: QPointF, scale: float, opacity: float,
+                   drawn: float) -> None:
+        """Draws the disc in the icon's colour scaled about centre, with drawn (0..1) of the tick on it."""
+        _, color, size, _ = icon
+        cx, cy, r = self.DISC
+        p.save()
+        p.translate(centre)
+        p.scale(scale * size / 24, scale * size / 24)
+        p.translate(-cx, -cy)
+        p.setOpacity(opacity)
+        p.setPen(Qt.NoPen)
+        p.setBrush(css_color(color))
+        p.drawEllipse(QPointF(cx, cy), r, r)
+        if drawn > 0.0:
+            pen = QPen(QColor("#fff"), self.TICK_WIDTH, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            (ax, ay), (bx, by), (ex, ey) = self.TICK
+            first, second = math.hypot(bx - ax, by - ay), math.hypot(ex - bx, ey - by)
+            length = drawn * (first + second)
+            path = QPainterPath(QPointF(ax, ay))
+            if length <= first:
+                f = length / first
+                path.lineTo(ax + (bx - ax) * f, ay + (by - ay) * f)
+            else:
+                f = (length - first) / second
+                path.lineTo(bx, by)
+                path.lineTo(bx + (ex - bx) * f, by + (ey - by) * f)
+            p.drawPath(path)
+        p.restore()
+
+
 class ItemRow(QWidget):
     """One content item (text, todo or reminder) inside a note.
 
@@ -426,7 +567,7 @@ class ItemRow(QWidget):
 
     PAD_X = 4  # Room for the highlight left and right of the content.
     PAD_BOTTOM = 1  # Below the text; the top padding centres a one-line row's capitals in the row.
-    LEAD_INSET = 3  # From the lead's circle to the highlight's top and left, and bottom in a one-line row.
+    LEAD_INSET = 3  # From the lead's circle (and a reminder's date box) to the highlight's edges.
     HOLD_MS = 500  # A press held still this long starts a drag (the usual long-press time).
     HINT_MS = 150  # The hold shows from here on, so plain clicks never flicker.
     HINT_LIFT = 0.6  # Lift level the hold builds up to; reaching 1 means the row moves.
@@ -460,6 +601,7 @@ class ItemRow(QWidget):
 
         self._icon_px = self.ICON
         self._due_icon_px = self.DUE_ICON
+        self._animate_lead = False
         self._hover = 0.0  # Highlight level, eased.
         self._hover_goal = 0.0
         self._hover_tween: motion.Tween | None = None
@@ -484,7 +626,7 @@ class ItemRow(QWidget):
         self.lead: QToolButton | None = None
         if item.type in ("todo", "reminder"):
             # A circle placed by set_text_scale; the layout keeps its room.
-            self.lead = QToolButton(self)
+            self.lead = LeadButton(self)
             self.lead.setCursor(Qt.PointingHandCursor)
             self.lead.clicked.connect(self._toggle_done)
             self._lead_slot = QSpacerItem(0, 0, QSizePolicy.Fixed, QSizePolicy.Fixed)
@@ -672,7 +814,8 @@ class ItemRow(QWidget):
             self.due_btn.setIconSize(QSize(self._due_icon_px, self._due_icon_px))
         top, height = self._padding(font)
         left = self.PAD_X if self.lead is None else self.LEAD_INSET
-        self._row_layout.setContentsMargins(left, top, self.PAD_X, self.PAD_BOTTOM)
+        bottom = self.PAD_BOTTOM if self.due_btn is None else self.LEAD_INSET  # The date's box keeps clear too.
+        self._row_layout.setContentsMargins(left, top, self.PAD_X, bottom)
         if self.lead is not None:
             size = height - 2 * self.LEAD_INSET
             if (size - self._icon_px) % 2:  # An odd leftover would put the icon on a half pixel.
@@ -730,8 +873,8 @@ class ItemRow(QWidget):
 
         if item.type == "todo":
             # Done todos are grey, like done reminders.
-            self.lead.setIcon(icons.icon("checkbox_on" if item.done else "checkbox_off",
-                                         theme.tertiary if item.done else theme.secondary, self._icon_px))
+            name, color = ("checkbox_on", theme.tertiary) if item.done else ("checkbox_off", theme.secondary)
+            self.lead.show_icon(name, color, self._icon_px, 0.0, self._animate_lead)
             self.lead.setToolTip(tr("item.mark_undone" if item.done else "item.mark_done"))
         elif item.type == "reminder":
             state = reminder_state(item, self.soon_minutes, now)
@@ -742,7 +885,8 @@ class ItemRow(QWidget):
                 "soon": ("clock", theme.orange),
                 "overdue": ("warning", theme.red),
             }[state]
-            self.lead.setIcon(self._lead_icon(name, color))
+            self.lead.set_solo(state == "overdue")  # The warning darkens under the pointer, in no circle.
+            self.lead.show_icon(name, color, self._icon_px, self._lead_dy(name), self._animate_lead)
             self.lead.setToolTip(tr("item.mark_undone" if item.done else "item.mark_done"))
             self._refresh_due(state, now)
 
@@ -760,14 +904,11 @@ class ItemRow(QWidget):
         icon_mid = (height - self.DUE_PAD_BOTTOM - ip) // 2 + (top + bottom) / 2
         return round((text_mid - icon_mid) * 2) / 2  # To half pixels.
 
-    def _lead_icon(self, name: str, color: str) -> QIcon:
-        """Returns a lead icon drawn so its ink centres where the to-do circle's does."""
+    def _lead_dy(self, name: str) -> float:
+        """Returns how far to move a lead icon down so its ink centres where the to-do circle's does."""
         _, top, _, bottom = icons.ink_box(name, self._icon_px)
         _, c_top, _, c_bottom = icons.ink_box("checkbox_off", self._icon_px)
-        dy = round(((c_top + c_bottom) - (top + bottom)) / 2 * 2) / 2  # To half pixels.
-        qicon = QIcon()
-        qicon.addPixmap(icons.pixmap(name, color, self._icon_px, dy=dy))
-        return qicon
+        return round(((c_top + c_bottom) - (top + bottom)) / 2 * 2) / 2  # To half pixels.
 
     def _refresh_due(self, state: str, now: datetime | None) -> None:
         """Updates the due button's label, tooltip, icon, state colour and width."""
@@ -806,7 +947,9 @@ class ItemRow(QWidget):
 
     def _toggle_done(self) -> None:
         self.item.done = not self.item.done
+        self._animate_lead = True  # A click plays the tick switch; other changes show at once.
         self.refresh()
+        self._animate_lead = False
         self.changed.emit()
 
     def set_due(self, dt: datetime | None) -> None:

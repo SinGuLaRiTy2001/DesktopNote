@@ -691,7 +691,8 @@ class HoverFx(QObject):
     A single shared event filter: on Enter/Leave it eases a per-button level 0..1, and on each
     Paint it draws a rounded background at that level *before* the button paints its icon or text
     over it. Buttons opt out with the dynamic property hoverFx=False and choose a corner radius
-    with hoverRadius (CONTROL_RADIUS by default).
+    with hoverRadius (CONTROL_RADIUS by default). With hoverFill=False the level still eases but no
+    background is drawn, for buttons that show hover themselves.
 
     Attributes:
         color: Full-strength hover colour (theme.hover); set by the windows on theme changes.
@@ -723,7 +724,8 @@ class HoverFx(QObject):
             self._to(obj, 1.0, self.IN_MS)
         elif kind == QEvent.Leave:
             self._to(obj, 0.0, self.OUT_MS)
-        elif kind == QEvent.Paint and obj._hover_level > 0.0 and obj.isEnabled():
+        elif (kind == QEvent.Paint and obj._hover_level > 0.0 and obj.isEnabled()
+              and obj.property("hoverFill") is not False):
             color = QColor(self.color)
             color.setAlphaF(color.alphaF() * obj._hover_level)
             radius = obj.property("hoverRadius")

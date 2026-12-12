@@ -33,10 +33,10 @@ _PATHS: dict[str, str] = {
         f'<path {_STROKE} d="M10 20.5a2.2 2.2 0 0 0 4 0"/>'
     ),
     "clock": f'<circle {_STROKE} cx="12" cy="12" r="8.5"/><path {_STROKE} d="M12 7.5V12l3 2"/>',
-    "warning": (
-        '<path fill="{c}" d="M10.3 3.9a2 2 0 0 1 3.4 0l8 13.8A2 2 0 0 1 20 20.7H4a2 2 0 0 1-1.7-3z"/>'
-        '<path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" d="M12 9v4.6"/>'
-        '<circle cx="12" cy="17" r="1.2" fill="#fff"/>'
+    "warning": (  # The exclamation mark is cut out of the triangle.
+        '<path fill="{c}" fill-rule="evenodd" d="M10.3 3.9a2 2 0 0 1 3.4 0l8 13.8A2 2 0 0 1 20 20.7H4a2 2 0 0 1-1.7-3z'
+        'M11 9a1 1 0 0 1 2 0v4.6a1 1 0 0 1-2 0z'
+        'M10.8 17a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0z"/>'
     ),
     "pencil": (
         f'<path {_STROKE} d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/><path {_STROKE} d="M13.5 6.5l4 4"/>'
@@ -173,6 +173,12 @@ def pixmap(name: str, color: str, size: int = 18, dpr: float | None = None, dy: 
         dy: Logical pixels the drawing is shifted down inside the pixmap.
     """
     return _pixmap(name, color, size, dpr or render_dpr(), dy)
+
+
+@lru_cache(maxsize=64)
+def renderer(name: str, color: str) -> QSvgRenderer:
+    """Returns a (cached) renderer of an icon in the given colour, to draw it straight onto a widget."""
+    return QSvgRenderer(QByteArray(svg(name, color)))
 
 
 @lru_cache(maxsize=256)
