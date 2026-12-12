@@ -100,7 +100,11 @@ class FindBarTest(unittest.TestCase):
     def test_no_match_shows_zero(self):
         self.find("cocoa")
         self.assertEqual(self.win.search_bar.count.text(), "0")
-        self.assertFalse(self.win.search_bar.btn_next.isEnabled())
+        bar = self.win.search_bar
+        self.assertTrue(bar.btn_prev.isEnabled() and bar.btn_next.isEnabled(), "the arrows stay live")
+        bar.btn_next.click()
+        bar.btn_prev.click()
+        self.assertEqual(bar.count.text(), "0")
 
     def test_editing_text_updates_the_matches(self):
         self.find("tea")

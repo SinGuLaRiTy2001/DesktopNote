@@ -206,8 +206,6 @@ class SearchBar(QWidget):
         self.count.resize(width, self.field.height())
         self.field.setTextMargins(0, 0, width + 2 * self.COUNT_GAP if width else 0, 0)
         self._place_count()
-        for button in (self.btn_prev, self.btn_next):
-            button.setEnabled(total > 1)
 
     def _place_count(self) -> None:
         self.count.resize(self.count.width(), self.field.height())
