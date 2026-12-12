@@ -428,8 +428,8 @@ class ItemRow(QWidget):
     HINT_MS = 150  # The hold shows from here on, so plain clicks never flicker.
     HINT_LIFT = 0.6  # Lift level the hold builds up to; reaching 1 means the row moves.
     RISE_MS, SETTLE_MS = 220, 260  # Lifting for a drag, and settling back after the drop.
-    SHADOW_BLUR, SHADOW_DY = 18, 4  # At full lift; both grow from 0 as the row rises.
-    SHADOW_ALPHA = {False: 0.18, True: 0.45}  # By theme.dark: light glass needs a fainter one.
+    SHADOW_BLUR, SHADOW_DY = 14, 2  # The shadow's softness and offset; its strength grows as the row rises.
+    SHADOW_ALPHA = {False: 0.10, True: 0.26}  # By theme.dark: light glass needs a fainter one.
     DEL_ICON = 15  # The ×'s icon size.
     RADIUS = CONTROL_RADIUS
     HOVER_STRENGTH = 0.6  # Fraction of theme.hover: softer than a button, whose hover stacks on top.
@@ -575,6 +575,8 @@ class ItemRow(QWidget):
         """Eases the dragged look in or out: a frosted, raised pane and a soft shadow."""
         if lifted and self._shadow is None:
             self._shadow = QGraphicsDropShadowEffect(self)
+            self._shadow.setBlurRadius(self.SHADOW_BLUR)
+            self._shadow.setOffset(0, self.SHADOW_DY)
             self.setGraphicsEffect(self._shadow)
             self._sync_shadow()
         self._ease("_lift", 1.0 if lifted else 0.0, self.RISE_MS if lifted else self.SETTLE_MS)
@@ -589,10 +591,9 @@ class ItemRow(QWidget):
         return max(0.0, (self._lift - self.HINT_LIFT) / (1.0 - self.HINT_LIFT))
 
     def _sync_shadow(self) -> None:
-        """Grows the shadow with the lift beyond the hold's build-up; drops it once gone.
+        """Fades the shadow in with the lift beyond the hold's build-up; drops it once gone.
 
-        Its size, softness and offset grow together, so the row visibly rises off the note and
-        sinks back.
+        Its size and offset stay fixed, so the row's text keeps its pixels while the row rises.
         """
         if self._shadow is not None and self.graphicsEffect() is not self._shadow:
             self._shadow = None  # Replaced, e.g. by the fade of a deleted row.
@@ -607,8 +608,6 @@ class ItemRow(QWidget):
         color = QColor(0, 0, 0)
         color.setAlphaF(self.SHADOW_ALPHA[self.theme.dark] * level)
         self._shadow.setColor(color)
-        self._shadow.setBlurRadius(self.SHADOW_BLUR * level)
-        self._shadow.setOffset(0, self.SHADOW_DY * level)
 
     def _held(self) -> None:
         """Asks for the item to be deleted once its delete button has been held."""
