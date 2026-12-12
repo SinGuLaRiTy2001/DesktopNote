@@ -781,6 +781,8 @@ class NoteWindow(GlassWindow):
                 row = self._add_row(s.apply_to(None), min(index, len(self.rows)))
                 motion.expand_in(row)
                 continue
+            if s.due != row.item.due:
+                row.item.notified = False  # A restored time is notified again, as when set in the app.
             s.apply_to(row.item)
             if row.editor.toPlainText() != s.text:
                 row.editor.setPlainText(s.text)

@@ -5,6 +5,7 @@ Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 import os
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -111,6 +112,19 @@ class NoteUndoTest(unittest.TestCase):
     def key(self, key, modifiers=Qt.ControlModifier):
         QTest.keyClick(self.win.focusWidget() or self.win, key, modifiers)
         self.settle()
+
+    def test_undoing_a_due_time_notifies_it_again(self):
+        row = self.win.add_item("reminder")
+        QTest.keyClicks(row.editor, "Call")
+        self.settle()
+        row.set_due(datetime(2030, 1, 1, 9, 0))
+        self.settle()
+        row.set_due(datetime(2020, 1, 1, 9, 0))
+        self.settle()
+        row.item.notified = True  # Its notification was shown.
+        self.key(Qt.Key_Z)
+        self.assertEqual(row.item.due, "2030-01-01T09:00")
+        self.assertFalse(row.item.notified)
 
     def test_many_kinds_of_change_undo_in_turn_and_redo(self):
         start = self.texts()
