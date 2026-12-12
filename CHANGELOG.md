@@ -5,7 +5,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [1.0.0rc8] - 2026-12-10
+## [1.0.0rc8] - 2026-12-12
 
 ### Added
 
@@ -22,6 +22,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Items scrolled up show through it as frosted glass.
 - A long note scrolls along while you type, keeping the caret in view, and bounces softly when
   scrolled past its top or end (unless Windows' animation effects are off).
+- Ticking an item off animates: its icon gives way to a grey tick, and a line sweeps through the
+  text; unticking plays it back.
 
 ### Changed
 
@@ -29,11 +31,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
   **×** and then **Delete**. **Undo** in the bottom bar, or `Ctrl+Z`, brings it back.
 - Selected text is highlighted in grey instead of blue, and a selection left in another item
   clears.
+- A finished reminder is struck through, like a ticked to-do.
+- An item's icon gets a round hover, evenly inset in the item. The overdue warning has a cut-out
+  exclamation mark and darkens on hover instead.
+- The find bar's arrows stay clickable with no text or no matches.
 
 ### Fixed
 
 - An item could stay highlighted after scrolling, or after items were added or removed, while the
   cursor stood still.
+- Items shook slightly while a list bounced, and their text shifted after the bounce.
+- A held item's text shook as it rose, and its shadow was too dark.
+- A reminder's date box touched the edge of the item's highlight.
 - An item's **×** sat above or below its text at the smallest and largest text sizes.
 - In the About window, the version and **Check for Updates** sat at slightly different heights.
 
