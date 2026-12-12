@@ -204,10 +204,10 @@ def ink_box(name: str, size: int) -> tuple[float, float, float, float]:
     return min(xs) / dpr, min(ys) / dpr, (max(xs) + 1) / dpr, (max(ys) + 1) / dpr
 
 
-def icon(name: str, color: str, size: int = 18) -> QIcon:
-    """Returns an icon as a QIcon of the given logical size."""
+def icon(name: str, color: str, size: int = 18, dy: float = 0.0) -> QIcon:
+    """Returns an icon as a QIcon of the given logical size, its drawing shifted down by dy px."""
     qicon = QIcon()
-    qicon.addPixmap(pixmap(name, color, size))
+    qicon.addPixmap(pixmap(name, color, size, dy=dy))
     return qicon
 
 

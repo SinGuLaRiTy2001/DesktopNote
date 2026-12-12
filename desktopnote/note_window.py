@@ -53,7 +53,21 @@ from .search import TITLE, Match, search_note, search_notes, snippet
 from .search_ui import SearchBar, SearchResults
 from .selection import SpanSelection
 from .snapping import SnapMove
-from .theme import BODY_PT, CONTROL_RADIUS, MENU_RADIUS, Theme, css_color, glow_color, menu_qss, note_qss, tag_color
+from .theme import (
+    BAR_BOTTOM,
+    BAR_CONTROL,
+    BAR_INSET,
+    BAR_RADIUS,
+    BODY_PT,
+    MENU_RADIUS,
+    WINDOW_BORDER,
+    Theme,
+    css_color,
+    glow_color,
+    menu_qss,
+    note_qss,
+    tag_color,
+)
 
 EDGE = 7  # Width in px of the resize-sensitive border.
 CORNER = 16  # Larger grab zone at the corners.
@@ -328,7 +342,7 @@ class _ModeSlot(QWidget):
     clicks halfway through.
     """
 
-    RADIUS = CONTROL_RADIUS  # HoverFx's corner radius, as on the toolbar's other buttons.
+    RADIUS = BAR_RADIUS  # As the bottom bar's other buttons.
     PENCIL_END, DONE_START = 0.4, 0.35  # Share of the morph by which the pencil is gone / Done starts.
     DONE_SLIDE = 10  # Px Done slides in from the right while it fades in.
 
@@ -385,7 +399,7 @@ class _ModeSlot(QWidget):
         left = edit.left() + (done.left() - edit.left()) * t
         top = edit.top() + (done.top() - edit.top()) * t
         bottom = edit.bottom() + (done.bottom() - edit.bottom()) * t
-        return QRectF(left, top, self.width() - left, bottom - top + 1)
+        return QRectF(left, top, self.width() - left, bottom - top)
 
     def eventFilter(self, obj, ev):
         """Eases the shared hover in while the pointer is over either button."""
@@ -455,6 +469,8 @@ class NoteWindow(GlassWindow):
     MODE_STAGGER = 0.2  # Share of the mode switch by which each add button follows the one before.
     MODE_RISE = 6  # Px the add buttons rise into place as they fade in.
     UNDO_MS = 5000  # How long the undo bar shows after an item is deleted.
+    BAR_SLIDE_MS = 340  # Switching the bottom bar's toolbar, find bar and delete confirmation.
+    RESULTS_MIN, RESULTS_SHARE = 90, 0.5  # The results area's tallest: this share of the note, or this.
 
     changed = Signal()
     newNoteRequested = Signal(object)
@@ -501,9 +517,13 @@ class NoteWindow(GlassWindow):
 
         self.body = QWidget(self)  # Holds everything; slides within the window (see set_content_shift).
         self.body.setMouseTracking(True)
-        root = QVBoxLayout(self.body)
-        root.setContentsMargins(EDGE, 2, EDGE - 2, EDGE - 1)
+        outer = QVBoxLayout(self.body)  # The bottom bar spans the window; everything above has margins.
+        outer.setContentsMargins(0, 2, 0, 0)
+        outer.setSpacing(0)
+        root = QVBoxLayout()
+        root.setContentsMargins(EDGE, 0, EDGE - 2, 0)
         root.setSpacing(0)
+        outer.addLayout(root, 1)
 
         # Top bar, with the drag handle in the middle.
         top = QHBoxLayout()
@@ -597,13 +617,26 @@ class NoteWindow(GlassWindow):
         self._caret_check.timeout.connect(self._follow_caret)
         self.title_edit.installEventFilter(self)
 
+        # The matches in all notes, rising from the separator while the find bar searches them.
+        self.results = SearchResults(theme, self)
+        self.results.hovered.connect(lambda index: self._go_to(index))
+        self.results.chosen.connect(self._open_result)
         self.sep = QFrame(self)
         self.sep.setObjectName("separator")
-        root.addWidget(self.sep)
+        area = QVBoxLayout()  # The window's border stays in view beside the results.
+        area.setContentsMargins(WINDOW_BORDER, 0, WINDOW_BORDER, 0)
+        area.addWidget(self.results)
+        outer.addLayout(area)
+        ends = QVBoxLayout()  # The separator shares the bottom bar's insets.
+        ends.setContentsMargins(BAR_INSET, 0, BAR_INSET, 0)
+        ends.addWidget(self.sep)
+        outer.addLayout(ends)
 
         # Bottom bar: the toolbar, the delete confirmation or the find bar.
         self.bottom = QStackedWidget(self)
-        self.bottom.setFixedHeight(38)
+        self.bottom.setObjectName("bottomBar")
+        self.bottom.setFixedHeight(BAR_INSET + BAR_CONTROL + BAR_BOTTOM)
+        self._bar_tween: motion.Tween | None = None
         self.bottom.addWidget(self._build_toolbar())
         self.bottom.addWidget(self._build_confirm())
         self.search_bar = SearchBar(self)
@@ -615,11 +648,10 @@ class NoteWindow(GlassWindow):
         field.setContextMenuPolicy(Qt.CustomContextMenu)
         field.customContextMenuRequested.connect(lambda pos: self._show_edit_menu(field, field.mapToGlobal(pos)))
         self.bottom.addWidget(self.search_bar)
-        root.addWidget(self.bottom)
+        outer.addWidget(self.bottom)
         self.notes_source = lambda: [self.note]  # All notes, for searching them; set by the app.
         self._matches: list[Match] = []
         self._match = 0  # The current match.
-        self._results: SearchResults | None = None
         self._research = QTimer(self, singleShot=True, interval=0)  # Text changed while searching.
         self._research.timeout.connect(lambda: self._search(keep=True))
 
@@ -671,23 +703,31 @@ class NoteWindow(GlassWindow):
         """Returns a toolbar icon button that calls slot when clicked."""
         button = QToolButton(self)
         button.setIconSize(icons.ICON_SIZE)
-        button.setFixedSize(30, 30)
+        button.setFixedSize(BAR_CONTROL, BAR_CONTROL)
+        button.setProperty("hoverRadius", BAR_RADIUS)
         button.setCursor(Qt.PointingHandCursor)
         button.clicked.connect(slot)
+        return button
+
+    @staticmethod
+    def _bar_text_button(button: QToolButton) -> QToolButton:
+        """Gives a text button of the bottom bar the bar's height and corners."""
+        button.setFixedHeight(BAR_CONTROL)
+        button.setProperty("hoverRadius", BAR_RADIUS)
+        button.setCursor(Qt.PointingHandCursor)
         return button
 
     def _build_toolbar(self) -> QWidget:
         bar = QWidget(self)
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(2, 4, 2, 2)
+        lay.setContentsMargins(BAR_INSET, BAR_INSET, BAR_INSET, BAR_BOTTOM)
         lay.setSpacing(2)
         self.btn_text = self._tool(lambda: self.add_item("text"))
         self.btn_todo = self._tool(lambda: self.add_item("todo"))
         self.btn_reminder = self._tool(lambda: self.add_item("reminder"))
         self.btn_edit = self._tool(lambda: self.set_editing(True))
-        self.btn_done = QToolButton(self)
+        self.btn_done = self._bar_text_button(QToolButton(self))
         self.btn_done.setObjectName("doneButton")
-        self.btn_done.setCursor(Qt.PointingHandCursor)
         self.btn_done.clicked.connect(lambda: self.set_editing(False))
         self.btn_more = self._tool(self._show_menu)
         self._add_fx = []
@@ -707,10 +747,9 @@ class NoteWindow(GlassWindow):
         undo_lay.setSpacing(2)
         self.undo_label = QLabel(self.undo_bar)
         self.undo_label.setObjectName("placeholder")
-        self.undo_label.setContentsMargins(6, 0, 0, 0)  # The text starts where the confirm label's does.
-        self.btn_undo = QToolButton(self.undo_bar)
+        self.undo_label.setContentsMargins(9, 0, 0, 0)  # The text starts where the confirm label's does.
+        self.btn_undo = self._bar_text_button(QToolButton(self.undo_bar))
         self.btn_undo.setObjectName("undoButton")
-        self.btn_undo.setCursor(Qt.PointingHandCursor)
         self.btn_undo.clicked.connect(self.undo)
         undo_lay.addWidget(self.undo_label)
         undo_lay.addWidget(self.btn_undo)
@@ -722,11 +761,11 @@ class NoteWindow(GlassWindow):
     def _fit_minimum_width(self) -> None:
         """Keeps the note at least as wide as its delete confirmation and its undo bar in this language."""
         bar = self.bottom.widget(1).layout()
-        margins, root = bar.contentsMargins(), self.body.layout().contentsMargins()
-        needed = (margins.left() + margins.right() + root.left() + root.right() + 2 * bar.spacing()
+        margins = bar.contentsMargins()
+        needed = (margins.left() + margins.right() + 2 * bar.spacing()
                   + sum(w.sizeHint().width() for w in (self.confirm_label, self.btn_cancel, self.btn_confirm_delete)))
         tools = self.bottom.widget(0).layout()
-        undo = (tools.contentsMargins().left() + tools.contentsMargins().right() + root.left() + root.right()
+        undo = (tools.contentsMargins().left() + tools.contentsMargins().right()
                 + 3 * tools.spacing() + self.undo_bar.sizeHint().width() + self.mode_slot.width()
                 + self.btn_more.width())
         width = max(MIN_SIZE.width(), needed, undo)
@@ -738,12 +777,14 @@ class NoteWindow(GlassWindow):
     def _build_confirm(self) -> QWidget:
         bar = QWidget(self)
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(8, 4, 2, 2)
+        lay.setContentsMargins(BAR_INSET, BAR_INSET, BAR_INSET, BAR_BOTTOM)
+        lay.setSpacing(2)
         self.confirm_label = QLabel(bar)
-        self.btn_cancel = QToolButton(bar)
+        self.confirm_label.setContentsMargins(9, 0, 0, 0)  # The text starts 15 px from the window's edge.
+        self.btn_cancel = self._bar_text_button(QToolButton(bar))
         self.btn_cancel.setObjectName("confirmCancel")
-        self.btn_cancel.clicked.connect(lambda: self.bottom.setCurrentIndex(0))
-        self.btn_confirm_delete = QToolButton(bar)
+        self.btn_cancel.clicked.connect(lambda: self._switch_bar(self.bottom.widget(0)))
+        self.btn_confirm_delete = self._bar_text_button(QToolButton(bar))
         self.btn_confirm_delete.setObjectName("confirmDelete")
         self.btn_confirm_delete.clicked.connect(lambda: self.deleteRequested.emit(self))
         lay.addWidget(self.confirm_label)
@@ -762,17 +803,14 @@ class NoteWindow(GlassWindow):
         self.setStyleSheet(note_qss(theme))
         motion.HoverFx.color = css_color(theme.hover)
         icon_color = theme.secondary
-        self.btn_text.setIcon(icons.icon("text", icon_color))
-        self.btn_todo.setIcon(icons.icon("checklist", icon_color))
-        self.btn_reminder.setIcon(icons.icon("bell", icon_color))
+        # Nudged up so their ink is centred in the button: these drawings sit low in their grid.
+        self.btn_text.setIcon(icons.icon("text", icon_color, dy=-0.5))
+        self.btn_todo.setIcon(icons.icon("checklist", icon_color, dy=-0.5))
+        self.btn_reminder.setIcon(icons.icon("bell", icon_color, dy=-1.0))
         self.btn_edit.setIcon(icons.icon("pencil", icon_color))
         self.btn_more.setIcon(icons.icon("ellipsis", icon_color))
         self.search_bar.apply_theme(theme)
-        if self._results is not None:  # Rebuilt in the new theme.
-            self._results.close()
-            self._results.deleteLater()
-            self._results = None
-            self._show_results()
+        self.results.theme = theme
         self._update_placeholder()  # The inline icon is tinted with the theme.
         for row in self.rows:
             row.apply_theme(theme)
@@ -1219,6 +1257,41 @@ class NoteWindow(GlassWindow):
         if self.searching():
             self._research.start()
 
+    # --- Bottom bar ----------------------------------------------------------
+    def _switch_bar(self, page: QWidget) -> None:
+        """Shows page in the bottom bar: it rises in from below while the page before leaves upwards.
+
+        Going back to the toolbar plays it the other way. It is instant while the note is off screen.
+        """
+        old = self.bottom.currentWidget()
+        if page is old:
+            return
+        if self._bar_tween is not None:
+            self._bar_tween.stop()
+        for w in (self.bottom.widget(i) for i in range(self.bottom.count())):
+            w.move(0, 0)
+        self.bottom.setCurrentWidget(page)
+        if not self.isVisible():
+            return
+        old.show()
+        QApplication.sendPostedEvents(None, QEvent.LayoutRequest)  # Laid out now, not after the first step.
+        height = self.bottom.height()
+        sign = -1 if page is self.bottom.widget(0) else 1  # Back to the toolbar: from above.
+        curve = QEasingCurve(QEasingCurve.InOutQuart)
+
+        def step(v: float) -> None:
+            shift = round(height * (1.0 - curve.valueForProgress(v)))
+            page.move(0, sign * shift)
+            old.move(0, sign * (shift - height))
+
+        def done() -> None:
+            old.hide()
+            old.move(0, 0)
+            page.move(0, 0)
+
+        self._bar_tween = motion.Tween(self, self.BAR_SLIDE_MS, step, done, easing=QEasingCurve.Linear)
+        self._bar_tween.start()  # Applies step(0) at once.
+
     # --- Search --------------------------------------------------------------
     def searching(self) -> bool:
         """Returns whether the find bar is open."""
@@ -1230,7 +1303,6 @@ class NoteWindow(GlassWindow):
         A match in this note searches this note; without one the scope is kept.
         """
         bar = self.search_bar
-        self.bottom.setCurrentWidget(bar)
         if match is not None:
             bar.set_scope(False)
         if query is not None and query != bar.field.text():
@@ -1240,6 +1312,7 @@ class NoteWindow(GlassWindow):
         self._search(keep=False)
         if match is not None and match in self._matches:
             self._go_to(self._matches.index(match))
+        self._switch_bar(bar)  # Once its content is set: a later layout would undo the slide's first step.
         bar.field.setFocus()
         bar.field.selectAll()
 
@@ -1248,7 +1321,7 @@ class NoteWindow(GlassWindow):
         self._matches = []
         self._highlight()
         self._hide_results()
-        self.bottom.setCurrentIndex(0)
+        self._switch_bar(self.bottom.widget(0))
 
     def _search(self, keep: bool) -> None:
         """Finds the query again; keep stays on the current match where it can."""
@@ -1302,32 +1375,33 @@ class NoteWindow(GlassWindow):
                 marks.append(mark)
             row.editor.setExtraSelections(marks)
 
-    def _result_rows(self) -> list[tuple[str, tuple[str, str, str]]]:
-        """Returns the note name and the text around each match, for the results list."""
+    def _result_entries(self) -> list[tuple]:
+        """Returns the results area's rows: each note's name, then the text around its matches."""
         notes = {note.id: note for note in self.notes_source()}
-        rows = []
-        for match in self._matches:
+        entries, last = [], None
+        for index, match in enumerate(self._matches):
             note = notes[match.note_id]
+            if match.note_id != last:
+                entries.append(("note", note.label() or tr("search.untitled")))
+                last = match.note_id
             text = note.title if match.item == TITLE else note.items[match.item].text
-            rows.append((note.label() or tr("search.untitled"), snippet(text, match.start, match.end)))
-        return rows
+            entries.append(("match", index, snippet(text, match.start, match.end)))
+        return entries
 
     def _show_results(self) -> None:
-        """Shows the matches in all notes above the find bar, or hides the list without any."""
-        if not self._matches or not self.isVisible():
+        """Shows the matches in all notes above the find bar, or closes the area without any."""
+        if not self._matches:
             self._hide_results()
             return
-        if self._results is None:
-            self._results = SearchResults(self.theme, self)
-            self._results.list.setFont(self.font())
-            self._results.list.hovered.connect(lambda index: self._go_to(index))
-            self._results.list.chosen.connect(self._open_result)
-        self._results.list.set_rows(self._result_rows(), self._match)
-        self._results.show_above(self.bottom)
+        self.results.setFont(self.font())
+        entries = self._result_entries()
+        if self.results.is_open() and entries == self.results.entries:
+            self.results.set_current(self._match)
+        else:
+            self.results.set_entries(entries, self._match)
 
     def _hide_results(self) -> None:
-        if self._results is not None and self._results.isVisible():
-            self._results.close()
+        self.results.close_area()
 
     def _open_result(self, index: int) -> None:
         """Goes to a match from the results list, in this note or another."""
@@ -1528,7 +1602,7 @@ class NoteWindow(GlassWindow):
         if self.note.is_empty():
             self.deleteRequested.emit(self)
         else:
-            self.bottom.setCurrentIndex(1)
+            self._switch_bar(self.bottom.widget(1))
 
     # --- Window events -------------------------------------------------------
     def _hand_over(self) -> None:
@@ -1556,7 +1630,7 @@ class NoteWindow(GlassWindow):
             hi.setAlphaF(0.55 * level)
             p.setPen(QPen(hi, 1.5))
             p.drawPath(path)
-        p.setPen(QPen(css_color(self.theme.border), 1))
+        p.setPen(QPen(css_color(self.theme.border), WINDOW_BORDER))
         p.drawPath(path)
 
     def _edges_at(self, pos: QPoint) -> Qt.Edge:
@@ -1662,22 +1736,12 @@ class NoteWindow(GlassWindow):
         super().moveEvent(e)
         self.dock.window_moved()
         self._sync_geometry()
-        self._follow_results()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.body.setGeometry(QRect(self.content_shift, self.size()))
         self._sync_geometry()
-        self._follow_results()
-
-    def hideEvent(self, e):
-        super().hideEvent(e)
-        self._hide_results()
-
-    def _follow_results(self) -> None:
-        """Keeps the list of matches in all notes above the find bar."""
-        if self._results is not None and self._results.isVisible():
-            self._results.show_above(self.bottom)
+        self.results.max_height = max(self.RESULTS_MIN, round(self.height() * self.RESULTS_SHARE))
 
     def set_content_shift(self, shift: QPoint) -> None:
         """Draws the note moved by shift within its window, cut off at the window's edges.

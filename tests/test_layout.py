@@ -1,4 +1,4 @@
-"""Layout tests: texts of a note show in full at its narrowest, in every language and text size.
+"""Layout tests: a note's bottom bar fits its texts and keeps its controls evenly inset.
 
 Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
@@ -9,12 +9,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget  # noqa: E402
 
 from desktopnote import i18n  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
-from desktopnote.theme import DARK, LIGHT, TEXT_SCALES  # noqa: E402
+from desktopnote.theme import BAR_BOTTOM, BAR_CONTROL, BAR_INSET, BAR_RADIUS, DARK, LIGHT, TEXT_SCALES  # noqa: E402
 
 _app = QApplication.instance() or QApplication(sys.argv)
 _app.setQuitOnLastWindowClosed(False)
@@ -48,6 +49,39 @@ class NarrowNoteTextTest(unittest.TestCase):
                     if isinstance(widget, (QLabel, QAbstractButton)) and widget.isVisibleTo(win) and widget.text():
                         self.assertGreaterEqual(widget.width(), widget.sizeHint().width(),
                                                 f"{widget.text()!r} is cut off at width {win.width()}")
+        finally:
+            win.close()
+            win.deleteLater()
+
+
+class BottomBarTest(unittest.TestCase):
+    """Every control of the bottom bar keeps the same distances to the separator and the window's edges."""
+
+    def test_controls_keep_the_insets_and_radius(self):
+        win = NoteWindow(Note(w=300, h=240, items=[Item(text="x")]), LIGHT, 60, 1.0)
+        try:
+            win.show()
+            _app.processEvents()
+            sep = win.sep.mapTo(win, QPoint(0, 0)).y() + win.sep.height()
+            self.assertEqual((win.sep.mapTo(win, QPoint(0, 0)).x(), win.width() - win.sep.width()),
+                             (BAR_INSET, 2 * BAR_INSET), "the separator shares the bar's insets")
+            for page in range(win.bottom.count()):
+                win.bottom.setCurrentIndex(page)
+                win.bottom.widget(page).show()
+                win.bottom.widget(page).layout().activate()
+                _app.processEvents()
+                for button in win.bottom.widget(page).findChildren(QAbstractButton):
+                    if not button.isVisibleTo(win) or button.parent() is win.undo_bar:
+                        continue
+                    with self.subTest(page=page, button=button.objectName() or button.toolTip()):
+                        top = button.mapTo(win, QPoint(0, 0)).y()
+                        self.assertEqual((top - sep, win.height() - top - button.height()), (BAR_INSET, BAR_BOTTOM))
+                        self.assertEqual(button.height(), BAR_CONTROL)
+                        if button.property("hoverFx") is not False:
+                            self.assertEqual(button.property("hoverRadius"), BAR_RADIUS)
+                right = max(b.mapTo(win, QPoint(b.width(), 0)).x() for b in
+                            win.bottom.widget(page).findChildren(QAbstractButton) if b.isVisibleTo(win))
+                self.assertEqual(win.width() - right, BAR_INSET, f"page {page}: the last control's right edge")
         finally:
             win.close()
             win.deleteLater()

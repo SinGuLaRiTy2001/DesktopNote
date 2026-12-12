@@ -16,7 +16,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   joins the first and last items, as in one text; `Ctrl+Z` brings it back.
 - `Ctrl+Z` and `Ctrl+Y` undo and redo every change in a note, up to 200 steps: typing, the
   title, added, deleted and moved items, ticks and due times.
-- `Ctrl+F` finds text in a note, or in all notes, listing the matches above the find bar.
+- `Ctrl+F` finds text in a note, or in all notes, with the matches grouped by note in an area that
+  rises above the find bar.
 - A long title wraps onto more lines, and the title area grows and shrinks smoothly with it.
   Items scrolled up show through it as frosted glass.
 - A long note scrolls along while you type, keeping the caret in view, and bounces softly when

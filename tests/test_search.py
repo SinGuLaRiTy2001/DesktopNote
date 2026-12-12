@@ -13,10 +13,11 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from desktopnote import motion  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
 from desktopnote.search import TITLE, Match, find, search_note, search_notes, snippet  # noqa: E402
-from desktopnote.theme import LIGHT  # noqa: E402
+from desktopnote.theme import LIGHT, WINDOW_BORDER  # noqa: E402
 
 _app = QApplication.instance() or QApplication(sys.argv)
 _app.setQuitOnLastWindowClosed(False)
@@ -117,14 +118,59 @@ class FindBarTest(unittest.TestCase):
         self.find("tea")
         QTest.mouseClick(self.win.search_bar.btn_scope, Qt.LeftButton)
         self.assertEqual(self.win.search_bar.count.text(), "1/5", "titles count across notes")
-        results = self.win._results
-        self.assertTrue(results.isVisible())
-        self.assertEqual([name for name, _ in results.list.rows][-1], "Shopping")
+        results = self.win.results
+        QTest.qWait(400)
+        self.assertTrue(results.is_open() and results.isVisible() and results.height() > 0)
+        self.assertEqual((results.x(), results.parentWidget().width() - results.width()),
+                         (WINDOW_BORDER, 2 * WINDOW_BORDER), "the window's border shows beside the area")
+        shadow = results.shadow
+        self.assertTrue(shadow.isVisible() and shadow.testAttribute(Qt.WA_TransparentForMouseEvents))
+        self.assertEqual((shadow.geometry().bottom() + 1, shadow.width()), (results.y(), results.width()),
+                         "the shadow lies along the area's top edge")
+        self.assertEqual([entry[1] for entry in results.entries if entry[0] == "note"], ["Tea", "Shopping"],
+                         "each note's name once, above its matches")
+        self.assertEqual([entry[1] for entry in results.entries if entry[0] == "match"], [0, 1, 2, 3, 4])
         self.assertIs(QApplication.focusWidget() or self.win.focusWidget(), self.win.search_bar.field,
                       "typing stays in the field")
         self.win._open_result(4)
         self.assertEqual(self.jumps, [(self.other.id, "tea", Match(self.other.id, 0, 4, 7))])
-        self.assertFalse(results.isVisible())
+        self.assertFalse(results.is_open())
+        QTest.mouseMove(results.rows, results.rows.rect().center())
+        self.assertFalse(results.is_open(), "the pointer over the closing area does not reopen it")
+        QTest.qWait(400)
+        self.assertFalse(results.isVisible(), "the area eases shut")
+        self.assertFalse(results.shadow.isVisible())
+
+    def test_the_count_keeps_its_place_while_stepping(self):
+        field = self.find("tea")
+        self.win.search_bar.set_count(0, 12)
+        places = set()
+        for current in (0, 8, 9, 11):
+            self.win.search_bar.set_count(current, 12)
+            count = self.win.search_bar.count
+            places.add((count.geometry().getRect(), field.textMargins().right()))
+        self.assertEqual(len(places), 1, f"the count and the typed text stay put: {places}")
+        self.assertTrue(self.win.search_bar.count.alignment() & Qt.AlignRight)
+
+    def test_the_bar_slides_in_and_out(self):
+        self.win.open_search()
+        bar, toolbar = self.win.search_bar, self.win.bottom.widget(0)
+        self.assertEqual(bar.y(), self.win.bottom.height(), "it starts below the bar")
+        QTest.qWait(NoteWindow.BAR_SLIDE_MS + 100)
+        self.assertEqual((bar.y(), toolbar.isVisible()), (0, False))
+        self.win.close_search()
+        self.assertEqual(toolbar.y(), -self.win.bottom.height(), "the toolbar comes back from above")
+        QTest.qWait(NoteWindow.BAR_SLIDE_MS + 100)
+        self.assertEqual((toolbar.y(), bar.isVisible()), (0, False))
+
+    def test_the_scope_switch_morphs(self):
+        self.find("tea")
+        button = self.win.search_bar.btn_scope
+        QTest.mouseClick(button, Qt.LeftButton)
+        QTest.qWait(motion.MODE_MS // 2)
+        self.assertTrue(0.0 < button._level < 1.0, "between one card and the stack")
+        QTest.qWait(motion.MODE_MS)
+        self.assertEqual(button._level, 1.0)
 
     def test_a_match_in_this_note_goes_back_to_this_note(self):
         self.find("tea")

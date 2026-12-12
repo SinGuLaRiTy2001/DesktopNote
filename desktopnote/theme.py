@@ -72,9 +72,14 @@ FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI"]  # 
 
 # Corner radii by role, in logical px. Circles, pills and shapes inset in another shape work out
 # their own radius.
+WINDOW_BORDER = 1  # Width of a note window's border.
 WINDOW_RADIUS = 8  # Notes, popups and About: Windows 11's rounding, so the painted border meets DWM's clip.
 MENU_RADIUS = 12  # Menu panels, which DWM does not round.
 CONTROL_RADIUS = 7  # Hover and pressed backgrounds of a note's buttons and rows.
+BAR_INSET = 6  # Px from a note's bottom-bar controls to the separator above and the window's sides.
+BAR_BOTTOM = BAR_INSET + 2  # Px from a note's bottom-bar controls to the window's bottom edge.
+BAR_CONTROL = 26  # Height of every control in a note's bottom bar, and width of its icon buttons.
+BAR_RADIUS = 6  # Hover and pressed backgrounds of a note's bottom-bar controls.
 FIELD_RADIUS = 6  # Small boxes: popup buttons and fields, the due-date box and tooltips.
 
 
@@ -117,6 +122,10 @@ class Theme:
             the top edge, so any tag colour reads equally strong.
         menu_bg: Panel colour of menus, popups and tooltips.
         menu_hover: Menu row highlight (grey, eased in and out).
+        well: Shade over the glass of the area listing matches in all notes.
+        well_header: Deeper shade of a note's name row in that area, over the well.
+        well_hover: Highlight of the current match in that area, over the well.
+        well_shadow: Shadow that area casts upward over the note's content, at its edge.
         seg_track: Segmented control track, and the switch track when off.
         seg_pill: The raised, selected pill of a segmented control.
         switch_on: Switch track colour when on.
@@ -149,6 +158,10 @@ class Theme:
     glow_delta_e: float
     menu_bg: str
     menu_hover: str
+    well: str
+    well_header: str
+    well_hover: str
+    well_shadow: str
     seg_track: str
     seg_pill: str
     switch_on: str
@@ -201,6 +214,10 @@ LIGHT = Theme(
     glow_delta_e=20.0,  # The strength of the earlier hand-tuned glows.
     menu_bg="rgba(246,246,248,0.97)",
     menu_hover="rgba(0,0,0,0.07)",
+    well="rgba(0,0,0,0.05)",
+    well_header="rgba(0,0,0,0.04)",
+    well_hover="rgba(255,255,255,0.6)",
+    well_shadow="rgba(0,0,0,0.07)",
     seg_track="rgba(118,118,128,0.14)",
     seg_pill="#FFFFFF",
     switch_on="#34C759",
@@ -232,6 +249,10 @@ DARK = Theme(
     glow_delta_e=36.0,
     menu_bg="rgba(44,44,46,0.97)",
     menu_hover="rgba(255,255,255,0.10)",
+    well="rgba(0,0,0,0.22)",
+    well_header="rgba(0,0,0,0.16)",
+    well_hover="rgba(255,255,255,0.10)",
+    well_shadow="rgba(0,0,0,0.16)",
     seg_track="rgba(118,118,128,0.26)",
     seg_pill="#636366",
     switch_on="#30D158",
@@ -343,6 +364,7 @@ def note_qss(t: Theme) -> str:
     QTextEdit#title {{ padding: 2px 0 4px 6px; }}
     QToolButton {{ border: none; border-radius: {CONTROL_RADIUS}px; padding: 4px; background: transparent; }}
     QToolButton:pressed {{ background: {t.pressed}; }}
+    QStackedWidget#bottomBar QToolButton {{ border-radius: {BAR_RADIUS}px; }}
     /* font: ItemRow.set_text_scale */
     QToolButton#dueButton {{ color: {t.secondary}; padding: 0px 0px 2px 6px; border-radius: {FIELD_RADIUS}px; }}
     QToolButton#dueButton[state="soon"] {{ color: {t.orange}; }}
