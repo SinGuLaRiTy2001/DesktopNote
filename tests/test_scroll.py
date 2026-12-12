@@ -119,11 +119,11 @@ class SmoothScrollTest(unittest.TestCase):
 
     def content_shifts(self, ms: int) -> list[int]:
         """Returns how far the content sits from its scroll position, sampled for ``ms`` milliseconds."""
-        content, shifts, clock = self.win.content, [], QElapsedTimer()
+        indicator, shifts, clock = self.win.scroll_indicator, [], QElapsedTimer()
         clock.start()
         while clock.elapsed() < ms:
             QTest.qWait(4)
-            shifts.append(content.y() + self.bar.value())
+            shifts.append(indicator.drawn_top() + self.bar.value())
         return shifts
 
     def test_scrolling_past_the_top_bounces(self):
@@ -132,6 +132,16 @@ class SmoothScrollTest(unittest.TestCase):
         self.assertGreater(max(shifts), 0, "the content moves down, away from the top")
         self.assertLessEqual(max(shifts), OverlayScrollBar.BOUNCE_PX)
         self.assertEqual(shifts[-1], 0, "and settles back")
+
+    def test_the_bounce_moves_one_image_smoothly(self):
+        _wheel(self.win.scroll.viewport(), 2)
+        QTest.qWait(40)
+        self.assertLess(self.win.content.y(), -10_000, "the live rows wait out of view")
+        QApplication.sendEvent(self.win.scroll, QEvent(QEvent.LayoutRequest))  # The area re-places its content.
+        self.assertLess(self.win.content.y(), -10_000, "and are not drawn under the bouncing view")
+        shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS + 100)
+        self.assertTrue(any(shift != round(shift) for shift in shifts), "the image moves by fractions of a pixel")
+        self.assertEqual(self.win.content.y(), -self.bar.value(), "the live rows are back in place")
 
     def test_scrolling_past_the_end_bounces_up(self):
         self.bar.setValue(self.bar.maximum())
@@ -148,7 +158,7 @@ class SmoothScrollTest(unittest.TestCase):
             _wheel(self.win.scroll.viewport(), 1)
             QTest.qWait(15)
             if clock.elapsed() > 200:
-                shifts.append(self.win.content.y() + self.bar.value())
+                shifts.append(self.win.scroll_indicator.drawn_top() + self.bar.value())
         self.assertGreater(min(shifts), 0)
         self.assertLessEqual(max(shifts) - min(shifts), 1, "the content holds still while the wheel goes on")
         settled = self.content_shifts(OverlayScrollBar.BOUNCE_MS + 100)

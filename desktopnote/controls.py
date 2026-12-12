@@ -19,6 +19,7 @@ from PySide6.QtGui import (
     QFont,
     QPainter,
     QPen,
+    QRegion,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -32,6 +33,32 @@ from .theme import TAGS, TEXT_SCALES, Theme, css_color, is_hex
 
 
 # --- Scroll indicator --------------------------------------------------------
+class _BounceView(QWidget):
+    """Draws a scroll area's content at fractional offsets while the content bounces.
+
+    Widgets only move by whole logical pixels, which at fractional display scaling are not whole
+    device pixels: text and icons then round differently and drift against each other. The
+    content is drawn here as a whole at the exact offset instead, onto the same surface as
+    usual, so at rest it matches the live content pixel for pixel.
+
+    Attributes:
+        y: Where the content's top is drawn, in px from the viewport's top.
+    """
+
+    def __init__(self, viewport: QWidget, content: QWidget, top: float):
+        super().__init__(viewport)
+        self._content = content
+        self.y = top
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setGeometry(viewport.rect())
+        self.show()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.translate(QPointF(self._content.x(), self.y))
+        self._content.render(p, QPoint(), QRegion(), QWidget.DrawChildren)
+
+
 class OverlayScrollBar(QWidget):
     """Overlay scroll indicator for a QScrollArea whose own scroll bar is turned off.
 
@@ -70,6 +97,7 @@ class OverlayScrollBar(QWidget):
     BOUNCE_HOLD_MS = 120  # The spring lets go once the wheel has rested this long.
     BOUNCE_OUT_RATE = 40.0  # The spring's rate per second while pulled out.
     BOUNCE_BACK_RATE = 24.0  # The spring's rate per second on its way back.
+    PARKED_Y = -100_000  # Where the live content waits, out of view, while it is drawn bouncing.
 
     def __init__(self, area: QScrollArea, theme: Theme):
         """Attaches the indicator to ``area``, whose own vertical scroll bar should be off."""
@@ -92,6 +120,7 @@ class OverlayScrollBar(QWidget):
         self._bounce_timer = QTimer(self, interval=motion.display_frame_ms())
         self._bounce_timer.setTimerType(Qt.PreciseTimer)
         self._bounce_timer.timeout.connect(self._bounce_step)
+        self._view: _BounceView | None = None
         self._resized = QElapsedTimer()
         self._resized.start()
         self._hold = QTimer(self, singleShot=True, interval=self.HOLD_MS)
@@ -145,7 +174,7 @@ class OverlayScrollBar(QWidget):
         """
         if not self._gliding_value:
             self._glide.stop()
-        if self._bounce:
+        if self._bounce or self._view is not None:
             self._shift_content()
         if self._resized.elapsed() > 200:  # A resize clamping the value is not scrolling.
             self.flash()
@@ -215,6 +244,10 @@ class OverlayScrollBar(QWidget):
         """Returns whether the content is bouncing."""
         return self._bounce_timer.isActive()
 
+    def drawn_top(self) -> float:
+        """Returns where the content's top is drawn, in px from the viewport's top."""
+        return self._view.y if self._view is not None else float(self.area.widget().y())
+
     def _bounce_from(self, delta: float) -> None:
         """Pulls the content away from the edge that a scroll by delta runs into.
 
@@ -228,6 +261,8 @@ class OverlayScrollBar(QWidget):
         self._pull = -math.copysign(min(self.BOUNCE_PULL_PX, abs(self._pull) + pull), delta)
         self._release.start()
         if not self.bouncing():
+            self._view = _BounceView(self.area.viewport(), self.area.widget(), -float(self.bar.value()))
+            self.area.widget().installEventFilter(self)  # Keeps the live content out of view.
             self._bounce_clock.start()
             self._bounce_timer.start()
 
@@ -249,14 +284,27 @@ class OverlayScrollBar(QWidget):
             self._bounce_timer.stop()
         # The shift gives way more and more as it nears BOUNCE_PX, like a rubber band.
         self._bounce = self.BOUNCE_PX * math.tanh(self._stretch / self.BOUNCE_PX)
+        if not self.bouncing() and self._view is not None:
+            self.area.widget().removeEventFilter(self)
+            self._view.deleteLater()
+            self._view = None
         self._shift_content()
         if not self.bouncing():
             self.settled.emit()
 
     def _shift_content(self) -> None:
-        """Moves the content to its scroll position plus the bounce."""
+        """Moves the content to its scroll position plus the bounce.
+
+        While it bounces, the content is drawn at the exact offset and the live content waits out of
+        view, keeping the focus and the caret.
+        """
         content = self.area.widget()
-        content.move(content.x(), -self.bar.value() + round(self._bounce))
+        if self._view is None:
+            content.move(content.x(), -self.bar.value() + round(self._bounce))
+            return
+        content.move(content.x(), self.PARKED_Y)
+        self._view.y = -self.bar.value() + self._bounce
+        self._view.update()
 
     def _glide_step(self, _x: int, y: int) -> None:
         """Sets the bar's value for one frame of the glide."""
@@ -275,9 +323,16 @@ class OverlayScrollBar(QWidget):
         self.update()
 
     def eventFilter(self, obj, ev):
-        """Re-places the indicator on area resizes and scrolls smoothly on wheel events."""
+        """Re-places the indicator on area resizes and scrolls smoothly on wheel events.
+
+        While the content bounces, the area putting it back in place (as it does on any layout
+        change) is undone at once, before it can be drawn under the bouncing view.
+        """
         kind = ev.type()
-        if kind == QEvent.Resize and obj is self.area:
+        if kind == QEvent.Move and self._view is not None and obj is self.area.widget():
+            if obj.y() != self.PARKED_Y:
+                obj.move(obj.x(), self.PARKED_Y)
+        elif kind == QEvent.Resize and obj is self.area:
             self._resized.restart()
             self._place()
         elif kind == QEvent.Wheel:
