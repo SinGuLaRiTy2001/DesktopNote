@@ -82,4 +82,6 @@ desktop. They are binding for every change.
 - Versions follow Semantic Versioning: 0.x while features are added (each feature series
   raises the minor version), 1.0.0 for the first release. The version is set in
   `pyproject.toml` and `desktopnote/__init__.py` and changes only at a milestone.
+- Commit to `dev`. `main` holds the latest release and moves up to `dev` only when a release is
+  published, or for documentation and repository settings (see `docs/RELEASING.md`).
 - Reply in the language the owner writes in.
