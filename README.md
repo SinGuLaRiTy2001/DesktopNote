@@ -43,8 +43,7 @@ line lets scripts and AI agents add to your notes too.
 - Edge docking: push a note into the left, right or top edge of any monitor to tuck it away, or
   snap it to a tucked-away note; it slides out when the cursor reaches it.
 - Mixed-DPI multi-monitor support: move notes between monitors with different Windows display
-  scaling, and they keep their size. Tested with three monitors at 100%, 150% and 125% display
-  scaling.
+  scaling, and they keep their size.
 - A system tray menu to create notes, bring them all to the front, jump to a note by name and
   change settings.
 - Smooth, eased animations, English and Simplified Chinese, and five text sizes.
@@ -135,21 +134,12 @@ and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item be
 `Shift` and use the arrow keys, to select text across items; right-click it to cut, copy or paste.
 `Ctrl+Z` and `Ctrl+Y` undo and redo any change in the note.
 
-**Markdown.** Items take Markdown and show it styled; the marks show only in the item you edit:
-`**bold**`, `*italic*`, `~~strike~~`, `` `code` `` and `[links](https://...)`; text items also take
-`#` headings, `-` and `1.` lists, `>` quotes and ```` ``` ```` code blocks, shaded and coloured when the fence
-names the language (```` ```python ````, `js`, `c`, `java`, `go`, `rust`, `json`, `sql`, `bash` and
-more). `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection. Click a link to open
-it, or `Ctrl`+click while editing.
+**Markdown.** Items support Markdown: headings, lists, quotes, bold and italic text, links, and
+code blocks with syntax colouring.
 
-**Long items.** In a note, an item shows its first five lines, fading out; click it to show it in
-full, and click elsewhere to shorten it again. Items show in full while you edit the note.
-
-**Item panels.** Hold an item and drag it out of the note to open it in a panel of its own. The note
-shows the item's first line as a link to the panel; click it to bring the panel to the front. While
-you edit in the panel, the buttons at the bottom left make the selection bold, italic or struck
-through, turn lines into a bulleted list, or add a link. The button at the bottom right merges the
-item back into the note.
+**Item panels.** Hold an item and drag it out of the note to open it in a panel of its own; the note
+keeps a link to it. While you edit in the panel, the buttons at the bottom format the text, and the
+button at the bottom right merges the item back.
 
 **Find.** `Ctrl+F` finds text in the note; `Enter` and `Shift+Enter` go to the next and previous
 match. The button next to the arrows switches to all notes, listing every match above the bar;
@@ -186,11 +176,10 @@ desktopnote-cli delete <item id>                                 # delete one it
 ```
 
 The other commands are `list` (every note with its items), `new-note [--title ...]` and
-`done <item id>`. A note is named by its id or title. Commands return a JSON object indicating
-success or failure, `{"ok": true, ...}` or `{"ok": false, "error": "..."}`, and exit with 0 on
-success or 1 on an error; invalid arguments print a usage message and exit with 2. Run
-`desktopnote-cli --help` for the full command reference. While DesktopNote runs, changes
-appear at once; otherwise they are saved for the next start.
+`done <item id>`; a note is named by its id or title. Each command prints `{"ok": true, ...}` or
+`{"ok": false, "error": "..."}` and exits with 0, or 1 on an error (2 for invalid arguments);
+`desktopnote-cli --help` lists every option. While DesktopNote runs, changes appear at once;
+otherwise they are saved for the next start.
 
 ## Data and privacy
 
@@ -231,8 +220,7 @@ $env:QT_QPA_PLATFORM = "offscreen"              # optional: no windows on screen
 .\.venv\Scripts\ruff check .
 ```
 
-CI runs the tests on Python 3.10–3.13 and on the exact versions the release is built with, under
-a debugger, so a crash shows where it happened.
+CI runs the tests on Python 3.10–3.13 and on the exact versions the release is built with.
 
 | Path | Purpose |
 |---|---|

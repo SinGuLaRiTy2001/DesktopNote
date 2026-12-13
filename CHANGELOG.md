@@ -7,18 +7,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Markdown in items, shown styled; its marks show, faint, only in the item being edited. Text
-  items take headings, lists, quotes and code blocks; every item takes bold, italic, strike, code
-  and links. `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection, and `Enter`
-  continues a list. A click opens a link (`Ctrl`+click while editing). Code blocks sit on a darker
-  shade and are coloured like GitHub's for the language named after the opening fence, such as
-  ```` ```python ````.
-- Item panels: hold an item and drag it out of its note to open it in a panel of its own, with the
-  note's look, scrolling, search and undo. While editing, buttons at the bottom format the text:
-  bold, italic, strikethrough, bulleted list and link. The note shows a link to the panel in the
-  item's place; **Merge Back** closes the panel. Panels reopen where they were.
-- A long item shows its first five lines in a note, fading out; click it to show it in full. It
-  also shows in full while edited, when a search match is in its hidden part, and in a panel.
+- Markdown in items, styled as you type; the marks show only while the item is edited. Text items
+  also take headings, lists, quotes and code blocks, shaded and coloured by language.
+  `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection.
+- Item panels: drag an item out of its note to open it in a panel of its own, with buttons that
+  format the text while editing. The note keeps a link to the panel, and panels reopen after a
+  restart.
+- A long item shows its first five lines in a note; click it to see the rest.
 
 ## [1.0.0] - 2026-12-12
 
