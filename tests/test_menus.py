@@ -1,4 +1,4 @@
-"""Menu tests: a widget row in a glass menu gets its Enter, and with it its hand cursor.
+"""Menu tests: a widget row in a glass menu gets its Enter; entering the menu leaves rows highlighting.
 
 Builds a real menu; CI runs it with QT_QPA_PLATFORM=offscreen.
 """
@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtGui import QEnterEvent, QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget, QWidgetAction  # noqa: E402
 
@@ -64,6 +64,15 @@ class WidgetRowEnterTest(unittest.TestCase):
         self.assertFalse(self.row.underMouse())
         self.move(top, top + 0.4)
         self.assertTrue(self.row.underMouse(), "the Enter that shows the row's hand cursor")
+
+    def test_entering_the_menu_still_highlights_its_rows(self):
+        above = self.menu.actions()[0]
+        y = self.menu.actionGeometry(above).center().y()
+        point = QPointF(60, y)
+        QApplication.sendEvent(self.menu.windowHandle(),
+                               QEnterEvent(point, point, QPointF(self.menu.mapToGlobal(point))))
+        self.move(y, y)
+        self.assertIs(self.menu._lit, above, "the pointer came in from outside, not from a widget row")
 
     def test_a_move_on_whole_pixels_is_left_alone(self):
         top = self.row.y()

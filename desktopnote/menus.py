@@ -57,8 +57,8 @@ class GlassMenu(QMenu):
 
     @override
     def eventFilter(self, obj, ev):
-        if ev.type() == QEvent.MouseMove and obj is self.windowHandle():
-            return self._move_exactly(ev)
+        if obj is self.windowHandle():  # The menu's own window: entering it is not entering a widget row.
+            return ev.type() == QEvent.MouseMove and self._move_exactly(ev)
         if ev.type() in (QEvent.Enter, QEvent.Leave):
             self._over_widget = ev.type() == QEvent.Enter
             self._sync_hover()
