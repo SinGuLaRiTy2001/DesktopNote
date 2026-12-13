@@ -95,6 +95,7 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "format.italic": ("斜体", "Italic"),
     "format.strike": ("删除线", "Strikethrough"),
     "format.list": ("项目符号列表", "Bulleted List"),
+    "format.code": ("代码块", "Code Block"),
     "format.link": ("链接", "Link"),
     "item.deleted": ("已删除", "Deleted"),
     "item.undo": ("撤销", "Undo"),

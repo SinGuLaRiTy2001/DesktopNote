@@ -14,7 +14,8 @@ from PySide6.QtGui import QFont, QTextCharFormat  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTextEdit  # noqa: E402
 
-from desktopnote import code_highlight, markdown, md_edit  # noqa: E402
+from desktopnote import code_highlight, markdown, md_edit, motion  # noqa: E402
+from desktopnote.items import CODE_PAD  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
 from desktopnote.theme import CODE_COLORS, DARK, LIGHT  # noqa: E402
@@ -187,6 +188,19 @@ class CommandTest(unittest.TestCase):
         md_edit.insert_link(self.edit)
         self.assertEqual(self.text(), "[](https://x.y)")
 
+    def test_toggle_code_block(self):
+        md_edit.MarkdownHighlighter(self.edit.document(), True)  # Tells code lines from the rest.
+        self.set("Intro\nx = 1\ny = 2\nOutro", 7, 13)
+        md_edit.toggle_code_block(self.edit)
+        self.assertEqual(self.text(), "Intro\n```\nx = 1\ny = 2\n```\nOutro")
+        self.assertEqual(self.edit.textCursor().selectedText(), " = 1\u2029y", "the selection keeps its text")
+        md_edit.toggle_code_block(self.edit)
+        self.assertEqual(self.text(), "Intro\nx = 1\ny = 2\nOutro", "inside a block: the fences come off")
+        self.set("Intro\n", 6)
+        md_edit.toggle_code_block(self.edit)
+        self.assertEqual(self.text(), "Intro\n```\n\n```")
+        self.assertEqual(self.edit.textCursor().position(), 10, "the caret waits inside the empty block")
+
     def test_continue_list(self):
         self.set("- milk", 6)
         self.assertTrue(md_edit.continue_list(self.edit))
@@ -238,10 +252,10 @@ class NoteMarkdownTest(unittest.TestCase):
         self.assertEqual(self.mark_width(row, 7, 9), 0, "read: the marks take no room")
         self.win.set_editing(True)
         row.focus_editor()
-        QTest.qWait(20)
+        QTest.qWait(motion.REVEAL_MS + 100)
         self.assertGreater(self.mark_width(row, 7, 9), 0, "edited: the marks show")
         self.win.rows[1].focus_editor()
-        QTest.qWait(20)
+        QTest.qWait(motion.REVEAL_MS + 100)
         self.assertEqual(self.mark_width(row, 7, 9), 0, "another item edited: hidden again")
         self.assertEqual(row.item.text, "# Head\n**bold**")
 
@@ -278,6 +292,31 @@ class NoteMarkdownTest(unittest.TestCase):
         base = row.editor.document().defaultFont().pointSizeF()
         self.assertAlmostEqual(fence.fontPointSize(), base * md_edit.FENCE_ROOM, places=2)
         self.assertEqual(fence.foreground().color().alpha(), 0)
+
+    def test_marks_grow_in_and_shrink_away(self):
+        row = self.win.rows[0]
+        row.editor.setPlainText("```\nreturn 1\n```\n**bold**")
+        highlighter = row.editor._markdown
+        base = row.editor.document().defaultFont().pointSizeF()
+        sizes, alphas = [], []
+        for reveal in (0.0, 0.5, 1.0):
+            highlighter.reveal = reveal
+            highlighter.restyle()
+            sizes.append(self.char_format(row, 1).fontPointSize() or base)
+            alphas.append(self.char_format(row, 18).foreground().color().alpha())
+        self.assertLess(sizes[0], sizes[1])
+        self.assertLess(sizes[1], sizes[2], "a fence grows to its full size")
+        self.assertLess(alphas[0], alphas[1])
+        self.assertLess(alphas[1], alphas[2], "a mark fades in")
+
+    def test_code_lines_are_inset_in_their_box(self):
+        row = self.win.rows[0]
+        row.editor.setPlainText("Intro\n```\nreturn 1\n```\nOutro")
+        QTest.qWait(20)
+        doc = row.editor.document()
+        margins = [doc.findBlockByNumber(n).blockFormat().leftMargin() for n in range(5)]
+        self.assertEqual(margins, [0, CODE_PAD, CODE_PAD, CODE_PAD, 0])
+        self.assertEqual(row.item.text, "Intro\n```\nreturn 1\n```\nOutro", "insetting leaves the text as it is")
 
     def test_heading_follows_the_text_size(self):
         row = self.win.rows[0]

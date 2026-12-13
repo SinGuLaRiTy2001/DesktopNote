@@ -18,12 +18,13 @@ from .models import Item, Note
 from .note_window import MIN_SIZE, NoteWindow
 from .theme import BAR_CONTROL, Theme
 
-# The formatting buttons: icon, tooltip key and command. Lists are for text items only.
+# The formatting buttons: icon, tooltip key and command. Lists and code blocks are for text items only.
 FORMATS = (
     ("bold", "format.bold", lambda edit: md_edit.toggle_inline(edit, "**")),
     ("italic", "format.italic", lambda edit: md_edit.toggle_inline(edit, "*")),
     ("strike", "format.strike", lambda edit: md_edit.toggle_inline(edit, "~~")),
     ("list", "format.list", lambda edit: md_edit.toggle_prefix(edit, "bullet")),
+    ("code", "format.code", md_edit.toggle_code_block),
     ("link", "format.link", md_edit.insert_link),
 )
 
@@ -110,7 +111,7 @@ class ItemPanel(NoteWindow):
             button.hide()
             lay.insertWidget(index, button)
             self._formats.append((button, icon, key))
-            if icon == "list" and self.item.type != "text":
+            if icon in ("list", "code") and self.item.type != "text":
                 continue  # To-dos and reminders take inline styles only.
             fx = motion.ShiftFade(button)
             button.setGraphicsEffect(fx)

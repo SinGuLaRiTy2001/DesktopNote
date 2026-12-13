@@ -3,10 +3,20 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument
+from PySide6.QtCore import QEasingCurve, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QSyntaxHighlighter,
+    QTextCharFormat,
+    QTextCursor,
+    QTextDocument,
+    QTextFormat,
+)
 from PySide6.QtWidgets import QTextEdit
 
-from . import code_highlight, markdown
+from . import code_highlight, markdown, motion
 from .compat import override
 from .theme import CODE_COLORS, CODE_FAMILIES
 
@@ -26,10 +36,18 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     Revealed (while the item is edited), the marks show in a fainter colour; otherwise they are
     hidden, taking no room, and only the styled text shows. List markers always show.
 
+    Signals:
+        codeLinesChanged: Emitted, once the styling has settled, when lines have started or
+            stopped being fenced code (fences included).
+
     Attributes:
         full: Whether block syntax applies (text items) or only inline styles (to-dos, reminders).
-        revealed: Whether the marks show.
+        revealed: Whether the marks show, or are on their way to showing.
+        reveal: How far the marks show, from 0 (hidden) to 1 (shown); in between while they grow
+            in or shrink away.
     """
+
+    codeLinesChanged = Signal()
 
     def __init__(self, document: QTextDocument, full: bool):
         """Styles the Markdown in a document.
@@ -41,6 +59,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         super().__init__(document)
         self.full = full
         self.revealed = False
+        self.reveal = 0.0
+        self._reveal_tween: motion.Tween | None = None
+        self._code_check_queued = False
         self._mark = QColor()
         self._quote = QColor()
         self._dark = False
@@ -57,11 +78,24 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self._mark, self._quote, self._dark = QColor(mark), QColor(quote), dark
         self.restyle()
 
-    def set_revealed(self, revealed: bool) -> None:
-        """Shows or hides the marks."""
-        if revealed != self.revealed:
-            self.revealed = revealed
+    def set_revealed(self, revealed: bool, animate: bool = False) -> None:
+        """Shows or hides the marks.
+
+        Animated, the marks grow in or shrink away, and the text around them moves with them.
+        """
+        self.revealed = revealed
+        target = 1.0 if revealed else 0.0
+        if self._reveal_tween is not None:
+            self._reveal_tween.stop()
+            self._reveal_tween = None
+        if self.reveal == target:
+            return
+        if not animate:
+            self.reveal = target
             self.restyle()
+            return
+        self._reveal_tween = motion.ease_attr(self, "reveal", target, motion.REVEAL_MS, self.restyle,
+                                              easing=QEasingCurve(motion.REVEAL_EASING))
 
     def restyle(self) -> None:
         """Restyles all text, after a change of colours or of the editor's font."""
@@ -85,6 +119,11 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             for role in roles:
                 role.add("fence line")
         self.setCurrentBlockState(IN_FENCE + lang * code_highlight.STATES + code_state if after else 0)
+        in_code = bool(before or after)
+        if in_code != (self.currentBlock().blockFormat().leftMargin() > 0) and not self._code_check_queued:
+            # Block formats cannot change while a block is styled: the editor insets them afterwards.
+            self._code_check_queued = True
+            QTimer.singleShot(0, self, self._report_code_lines)
         if not spans:
             return
         for span in spans:
@@ -99,11 +138,24 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     self.setFormat(start, i - start, self._format(frozenset(roles[start])))
                 start = i
 
+    def _report_code_lines(self) -> None:
+        self._code_check_queued = False
+        self.codeLinesChanged.emit()
+
     def _format(self, roles: frozenset) -> QTextCharFormat:
-        """Returns the character format of a run with the given roles."""
+        """Returns the character format of a run with the given roles, as far revealed as the marks are."""
         fmt = self._formats.get(roles)
-        if fmt is not None:
-            return fmt
+        if fmt is None:
+            if self.reveal <= 0.0 or self.reveal >= 1.0:
+                fmt = self._styled(roles, self.reveal >= 1.0)
+            else:
+                fmt = _between(self._styled(roles, False), self._styled(roles, True), self.reveal,
+                               self.document().defaultFont().pointSizeF())
+            self._formats[roles] = fmt
+        return fmt
+
+    def _styled(self, roles: frozenset, revealed: bool) -> QTextCharFormat:
+        """Returns the character format of a run with the given roles, with the marks shown or hidden."""
         fmt = QTextCharFormat()
         base = self.document().defaultFont().pointSizeF()
         heading = next((r for r in roles if r in HEADING_SCALE), None)
@@ -130,7 +182,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         token = next((r[len("code:"):] for r in roles if r.startswith("code:")), None)
         if token:
             fmt.setForeground(QColor(CODE_COLORS[self._dark][token]))
-        if "bullet" in roles or ("mark" in roles and self.revealed):
+        if "bullet" in roles or ("mark" in roles and revealed):
             fmt.setForeground(self._mark)
         elif "fence line" in roles:
             fmt.setFontPointSize(base * FENCE_ROOM)
@@ -139,8 +191,28 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             fmt.setFontPointSize(HIDDEN_PT)
             fmt.setFontLetterSpacing(0)
             fmt.setForeground(QColor(0, 0, 0, 0))
-        self._formats[roles] = fmt
         return fmt
+
+
+def _between(hidden: QTextCharFormat, shown: QTextCharFormat, t: float, base: float) -> QTextCharFormat:
+    """Returns a format t of the way (0 to 1) from hidden to shown: size, colour and spacing in between."""
+    fmt = QTextCharFormat(shown)
+    a, b = hidden.fontPointSize() or base, shown.fontPointSize() or base
+    if a != b:
+        fmt.setFontPointSize(a + (b - a) * t)
+    if hidden.hasProperty(QTextFormat.ForegroundBrush) and shown.hasProperty(QTextFormat.ForegroundBrush):
+        start, end = hidden.foreground().color(), shown.foreground().color()
+        if start != end:
+            if start.alpha() == 0:  # Fades in in its own colour, not from black.
+                start = QColor(end)
+                start.setAlpha(0)
+            mixed = [x + (y - x) * t for x, y in zip(start.getRgbF(), end.getRgbF())]
+            fmt.setForeground(QColor.fromRgbF(*mixed))
+    a, b = hidden.fontLetterSpacing(), shown.fontLetterSpacing()
+    if a != b:
+        fmt.setFontLetterSpacingType(QFont.AbsoluteSpacing)
+        fmt.setFontLetterSpacing(a + (b - a) * t)
+    return fmt
 
 
 # --- Commands ----------------------------------------------------------------
@@ -236,6 +308,34 @@ def insert_link(edit: QTextEdit) -> None:
         cursor.insertText("[](https://)")
         cursor.setPosition(start + 1)
     cursor.endEditBlock()
+    edit.setTextCursor(cursor)
+
+
+def toggle_code_block(edit: QTextEdit) -> None:
+    """Puts the selected lines in a fenced code block, or takes the fences off if they have them.
+
+    Without a selection, the caret's line goes in the block; on an empty line, the caret ends up
+    inside a new empty block. The selection keeps its place in the text.
+    """
+    cursor = edit.textCursor()
+    doc = edit.document()
+    start, end = cursor.selectionStart(), cursor.selectionEnd()
+    first, last = doc.findBlock(start), doc.findBlock(end)
+    above, below = first.previous(), last.next()
+    fenced = (above.isValid() and below.isValid() and above.userState() > 0 and last.userState() > 0
+              and below.userState() <= 0 and below.text().strip() == markdown.FENCE)
+    cursor.beginEditBlock()
+    if fenced:
+        shift = -(len(above.text()) + 1)
+        _replace(cursor, below.position() - 1, below.position() + len(below.text()), "")
+        _replace(cursor, above.position(), above.position() - shift, "")
+    else:
+        shift = len(markdown.FENCE) + 1
+        line_end = last.position() + len(last.text())
+        _replace(cursor, line_end, line_end, "\n" + markdown.FENCE)
+        _replace(cursor, first.position(), first.position(), markdown.FENCE + "\n")
+    cursor.endEditBlock()
+    _select(cursor, start + shift, end + shift)
     edit.setTextCursor(cursor)
 
 

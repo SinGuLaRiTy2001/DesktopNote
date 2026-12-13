@@ -176,10 +176,10 @@ class ItemPanelTest(unittest.TestCase):
         self.assertEqual(flashed, [True])
 
     def test_panels_reopen_where_they_were(self):
-        self.note.items[2].panel = [700, 300, 260, 200]
+        self.note.items[2].panel = [700, 300, 320, 200]
         self.win.open_panels()
         panel = self.win.panels[self.note.items[2].id]
-        self.assertEqual(panel.geometry().getRect(), (700, 300, 260, 200))
+        self.assertEqual(panel.geometry().getRect(), (700, 300, 320, 200))
         self.assertTrue(self.win.rows[2].linked)
 
     def test_the_panel_follows_the_note(self):
@@ -244,6 +244,11 @@ class ItemPanelTest(unittest.TestCase):
         listed = next(b for b, icon, _key in panel._formats if icon == "list")
         listed.click()
         self.assertEqual(self.note.items[2].text, "- **C**")
+        code = next(b for b, icon, _key in panel._formats if icon == "code")
+        code.click()
+        self.assertEqual(self.note.items[2].text, "```\n- **C**\n```")
+        code.click()
+        self.assertEqual(self.note.items[2].text, "- **C**", "a second click takes the fences off")
 
 
 class PanelDataTest(unittest.TestCase):

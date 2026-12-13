@@ -59,6 +59,7 @@ from .models import Item
 from .theme import BODY_PT, CONTROL_RADIUS, DUE_PT, FIELD_RADIUS, LIFTED_ALPHA, TITLE_PT, Theme, css_color
 
 DOC_MARGIN = 2  # Px between an item editor's edge and its text.
+CODE_PAD = 8  # Px from a code box's sides to its code: about the room a hidden fence leaves above and below.
 MAX_LINES = 10  # Lines an item shows in a note while it is not edited, unless expanded.
 FADE_LINES = 1.2  # The cut-off text fades out over this many lines.
 
@@ -179,11 +180,33 @@ class AutoTextEdit(QTextEdit):
     def enable_markdown(self, full: bool) -> None:
         """Styles Markdown in the text: all of it, or only the inline styles if not ``full``."""
         self._markdown = md_edit.MarkdownHighlighter(self.document(), full)
+        self._markdown.codeLinesChanged.connect(self._inset_code)
+
+    def _inset_code(self) -> None:
+        """Insets the lines of fenced code, fences included, from the sides of their code box."""
+        doc = self.document()
+        cursor = QTextCursor(doc)
+        quiet = self.blockSignals(True)  # The text is unchanged: no edit to report.
+        inside = False  # Whether the line before opened or continued fenced code.
+        block = doc.begin()
+        while block.isValid():
+            state = max(0, block.userState())
+            margin = CODE_PAD if inside or state else 0
+            fmt = block.blockFormat()
+            if fmt.leftMargin() != margin:
+                fmt.setLeftMargin(margin)
+                fmt.setRightMargin(margin)
+                cursor.setPosition(block.position())
+                cursor.setBlockFormat(fmt)
+            inside = bool(state)
+            block = block.next()
+        self.blockSignals(quiet)
 
     def _reveal_marks(self) -> None:
         """Shows the Markdown marks while the text is edited and focused, else hides them."""
         if self._markdown is not None:
-            self._markdown.set_revealed(self.hasFocus() and not self.isReadOnly())
+            self._markdown.set_revealed(self.hasFocus() and not self.isReadOnly(),
+                                        animate=self.isVisible() and win_effects.animation_effects_on())
 
     @override
     def focusInEvent(self, e):
@@ -1043,7 +1066,6 @@ class ItemRow(QWidget):
     DEL_ICON = 15  # The ×'s icon size.
     LINK_ICON = 16  # The panel icon of a link; even, so it sits on whole pixels in the ×'s place.
     RADIUS = CONTROL_RADIUS
-    CODE_OUT = PAD_X - 1  # A code box reaches this far past the editor: 1 px inside the highlight.
     HOVER_STRENGTH = 0.6  # Fraction of theme.hover: softer than a button, whose hover stacks on top.
 
     changed = Signal()
@@ -1684,7 +1706,12 @@ class ItemRow(QWidget):
             p.drawRoundedRect(rect, self.RADIUS, self.RADIUS)
         if code:
             fill = css_color(self.theme.code_fill)
-            box = QRectF(self.editor.geometry()).adjusted(-self.CODE_OUT, 0, self.CODE_OUT, 0)
+            # The box lines up with the text of the other items and keeps as far from both window
+            # sides; the row itself sits off-centre in the window, so the right is measured there.
+            left = self.editor.x() + DOC_MARGIN
+            offset = self.mapTo(self.window(), QPoint(0, 0)).x()
+            right = min(self.width(), self.window().width() - 2 * offset - left)
+            box = QRectF(left, self.editor.y(), right - left, self.editor.height())
             if self.editor.clamped:  # The box fades out with the text.
                 fade = QLinearGradient(0, box.bottom() - self.editor.fade_span(), 0, box.bottom())
                 fade.setColorAt(0.0, fill)
@@ -1693,10 +1720,9 @@ class ItemRow(QWidget):
                 p.setClipRect(box)
             else:
                 p.setBrush(fill)
-            radius = self.RADIUS - (self.PAD_X - self.CODE_OUT)  # Concentric with the highlight.
             for top, bottom in code:
-                y = self.editor.y()
-                p.drawRoundedRect(QRectF(box.left(), y + top, box.width(), bottom - top), radius, radius)
+                p.drawRoundedRect(QRectF(box.left(), box.top() + top, box.width(), bottom - top),
+                                  FIELD_RADIUS, FIELD_RADIUS)
             p.setClipping(False)
         if self.linked:
             size = self.LINK_ICON
