@@ -75,7 +75,8 @@ desktop. They are binding for every change.
 ## Code and repository
 
 - Docstrings and comments in all code (app, dev tools, tests, scripts) follow the Google style
-  guide; naming, coding conventions and formatting are consistent, clean and professional.
+  guide and the rules under *Documentation*; naming, coding conventions and formatting are
+  consistent, clean and professional.
 - The repository has three parts: application files, development files, and files showing a
   defined, standardised AI-assisted workflow (this file and `.claude/`). Keep documentation
   lean - don't explain every detail.
@@ -85,3 +86,23 @@ desktop. They are binding for every change.
 - Commit to `dev`. `main` holds the latest release and moves up to `dev` only when a release is
   published, or for documentation and repository settings (see `docs/RELEASING.md`).
 - Reply in the language the owner writes in.
+
+## Documentation
+
+Each fact has one home, chosen by who reads it; other places link to it. Docs change in the same
+commit as what they describe, and anything outdated is fixed or removed when found.
+
+| Where | Reader | Holds |
+| --- | --- | --- |
+| `README.md`, `README.zh-CN.md` | Users | What the app does, installing, a quick start, getting help. Names features; no syntax, nothing the UI already shows, nothing about how it is built. Both say the same. |
+| `CHANGELOG.md` | Users upgrading | One or two lines per user-visible change under `[Unreleased]`, in Keep a Changelog groups, with the issue or PR number when there is one. No refactors, tests or CI. |
+| `docs/ARCHITECTURE.md`, `docs/RELEASING.md`, `tools/README.md`, the README's *Development* | Contributors | Setting up, building, testing and releasing. Commands in copyable blocks that run as written. |
+| `docs/decisions/NNNN-title.md` | Maintainers | One record per decision that is costly to reverse, spans modules or adds a dependency: context, decision, alternatives, consequences. Accepted records are superseded, not edited. |
+| Docstrings | Callers | A one-line summary, then Args, Returns, Raises, Attributes and Signals (arguments, and when emitted). Behaviour, not implementation; types stay in hints. Ruff's `D` rules check them; Qt overrides are marked `@override` (`desktopnote/compat.py`). |
+| Comments | Readers of the code | Only the why: units, where a constant comes from, workarounds (with an issue and when to remove them), optical corrections, order that matters. No restated code, commented-out code or `TODO` without an issue. |
+| Commits and pull requests | Reviewers | A Conventional Commits summary of 50 characters or fewer in the imperative, a blank line, then why, wrapped at 72. Pull requests follow `.github/pull_request_template.md`. |
+
+Write plain British English in the active voice and present tense, and address users as "you".
+Keep sentences under 25 words and paragraphs to three sentences; use sentence-case headings, `code`
+for files, commands, identifiers and keys, ISO dates, a space before units (`12 px`) and relative
+links.
