@@ -81,7 +81,8 @@ class OverlayScrollBar(QWidget):
     It also scrolls the area smoothly: the wheel, a click on the track and ensure_visible() glide
     the content and the handle to their new position; dragging the handle follows the pointer.
     Scrolling on past the top or the end bounces the content, unless Windows' animation effects
-    are off.
+    are off. Content that fits bounces too. While the content is pulled out, the handle shortens
+    against that edge.
 
     The scroll position only takes values that are whole device pixels (multiples of 4 px at
     125 % scaling), and the content is made just tall enough for its end to be one, so the rows
@@ -187,7 +188,7 @@ class OverlayScrollBar(QWidget):
     def _to(self, name: str, target: float, duration: int) -> None:
         """Eases the level attribute ``_<name>`` ("level" or "hot") to ``target``.
 
-        The indicator only takes mouse input while it is at least half visible.
+        The indicator only takes mouse input while it is at least half visible and can scroll.
         """
         if name in self._fx:
             self._fx.pop(name).stop()
@@ -196,15 +197,18 @@ class OverlayScrollBar(QWidget):
             return
 
         def changed() -> None:
-            self.setAttribute(Qt.WA_TransparentForMouseEvents, self._level < 0.5)
+            self.setAttribute(Qt.WA_TransparentForMouseEvents, self._level < 0.5 or self.bar.maximum() <= 0)
             self.update()
 
         self._fx[name] = motion.ease_attr(self, attr, target, duration, changed)
 
     def flash(self) -> None:
         """Fades the indicator in and restarts the hold timer, if there is anything to scroll."""
-        if self.bar.maximum() <= 0:
-            return
+        if self.bar.maximum() > 0:
+            self._show()
+
+    def _show(self) -> None:
+        """Fades the indicator in and restarts the hold timer."""
         self._to("level", 1.0, self.FADE_IN_MS)
         self._hold.start()
 
@@ -291,7 +295,7 @@ class OverlayScrollBar(QWidget):
             self.flash()
             heading = self._glide.target[1] if self._glide.is_running() else self.bar.value()
             top, end = heading <= 0, heading >= self.bar.maximum()
-            if self.bar.maximum() > 0 and ((delta < 0 and top) or (delta > 0 and end)):
+            if (delta < 0 and top) or (delta > 0 and end):  # Content that fits is at both ends.
                 self._bounce_from(delta)
             elif self._pull:
                 self._let_go()
@@ -314,6 +318,7 @@ class OverlayScrollBar(QWidget):
         """
         if not win_effects.animation_effects_on():
             return
+        self._show()  # flash() skips content that fits, which bounces too.
         pull = min(1.0, abs(delta) / (2 * self.LINE_PX)) * self.BOUNCE_NOTCH_PX
         self._pull = -math.copysign(min(self.BOUNCE_PULL_PX, abs(self._pull) + pull), delta)
         self._release.start()
@@ -345,6 +350,7 @@ class OverlayScrollBar(QWidget):
             self._view.deleteLater()
             self._view = None
         self._shift_content()
+        self.update()  # The handle shortens with the bounce.
         if not self.bouncing():
             self.settled.emit()
 
@@ -372,11 +378,10 @@ class OverlayScrollBar(QWidget):
             self._gliding_value = False
 
     def _place(self) -> None:
-        """Places the indicator along the area's right edge; visible only when it can scroll."""
+        """Places the indicator along the area's right edge."""
         area = self.area
         self.setGeometry(area.width() - self.W, 0, self.W, area.height())
         self.raise_()
-        self.setVisible(self.bar.maximum() > 0)
         self.update()
 
     def eventFilter(self, obj, ev):
@@ -402,11 +407,21 @@ class OverlayScrollBar(QWidget):
 
     # --- Geometry ------------------------------------------------------------
     def _handle(self) -> QRectF:
-        """Returns the handle rectangle for the current scroll position and hover level."""
+        """Returns the handle rectangle for the scroll position, the bounce and the hover level.
+
+        While the content is pulled past an edge, the handle is pressed against that edge and
+        shorter by the pull, down to a short pill.
+        """
         track = self.height() - 2 * self.MARGIN
         page, top = self.bar.pageStep(), self.bar.maximum()
         length = max(self.MIN_HANDLE, track * page / max(1, page + top))
-        y = self.MARGIN + (track - length) * (self.bar.value() / top if top else 0.0)
+        length = max(2 * self.THICK, length - abs(self._bounce))
+        if self._bounce > 0:  # Pulled down past the top.
+            y = self.MARGIN
+        elif self._bounce < 0:  # Pulled up past the end.
+            y = self.MARGIN + track - length
+        else:
+            y = self.MARGIN + (track - length) * (self.bar.value() / top if top else 0.0)
         w = self.THIN + (self.THICK - self.THIN) * self._hot
         return QRectF(self.width() - self.MARGIN - w, y, w, length)
 
@@ -452,7 +467,7 @@ class OverlayScrollBar(QWidget):
 
     @override
     def paintEvent(self, _):
-        if self._level <= 0.0 or self.bar.maximum() <= 0:
+        if self._level <= 0.0:
             return
         theme = self.theme
         idle, hot = QColor(theme.tertiary), QColor(theme.secondary)

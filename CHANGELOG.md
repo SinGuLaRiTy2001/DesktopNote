@@ -15,6 +15,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   restart.
 - A long item shows its first ten lines in a note; click it to unfold the rest in place.
 
+### Changed
+
+- The scroll bar shortens against the edge while a list bounces at its top or end, and a note
+  whose items all fit bounces too.
+
 ### Fixed
 
 - At 125 % or 150 % display scaling, the language and text-size controls in Settings could show

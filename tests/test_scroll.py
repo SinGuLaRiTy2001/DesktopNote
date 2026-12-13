@@ -1,4 +1,4 @@
-"""Scroll tests: a note with more items than fit scrolls smoothly, bounces at its ends and follows the caret.
+"""Scroll tests: a note scrolls smoothly, bounces at its ends (also when its items fit) and follows the caret.
 
 Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
@@ -167,6 +167,20 @@ class SmoothScrollTest(unittest.TestCase):
         settled = self.content_shifts(OverlayScrollBar.BOUNCE_MS + 100)
         self.assertEqual(settled[-1], 0, "and returns once the wheel rests")
 
+    def test_the_handle_shortens_against_the_edge_while_bouncing(self):
+        indicator = self.win.scroll_indicator
+        rest = indicator._handle()
+        _wheel(self.win.scroll.viewport(), 2)
+        handles, clock = [], QElapsedTimer()
+        clock.start()
+        while clock.elapsed() < OverlayScrollBar.BOUNCE_MS + 100:
+            QTest.qWait(4)
+            handles.append(indicator._handle())
+        shortest = min(handles, key=lambda h: h.height())
+        self.assertLess(shortest.height(), rest.height() - 10)
+        self.assertEqual(shortest.top(), rest.top(), "pressed against the top")
+        self.assertEqual(handles[-1], rest, "and back once the bounce settles")
+
     def test_no_bounce_without_animation_effects(self):
         win_effects.animation_effects_on = lambda: False
         _wheel(self.win.scroll.viewport(), 2)
@@ -265,6 +279,49 @@ class DevicePixelScrollTest(unittest.TestCase):
         for dpr, step in ((1.0, 1), (1.25, 4), (1.5, 2), (1.75, 4), (2.0, 1)):
             with unittest.mock.patch.object(type(self.win.scroll), "devicePixelRatioF", lambda _s, d=dpr: d):
                 self.assertEqual(self._dpr(sb), step, dpr)
+
+
+class FittingContentBounceTest(unittest.TestCase):
+    """A note whose items fit bounces too, showing its handle at full length."""
+
+    def setUp(self):
+        self._effects = win_effects.animation_effects_on
+        win_effects.animation_effects_on = lambda: True
+        items = [Item(type="todo", text=f"Item {i}") for i in range(3)]
+        self.win = NoteWindow(Note(w=260, h=260, items=items), LIGHT, 60, 1.0)
+        self.win.show()
+        QTest.qWait(50)
+        self.indicator = self.win.scroll_indicator
+        self.assertEqual(self.win.scroll.verticalScrollBar().maximum(), 0, "the items should fit")
+
+    def tearDown(self):
+        win_effects.animation_effects_on = self._effects
+        self.win.close()
+        self.win.deleteLater()
+
+    def test_scrolling_bounces_and_shows_the_handle(self):
+        full = self.indicator._handle()
+        for notches, edge in ((1, "top"), (-1, "bottom")):
+            with self.subTest(edge=edge):
+                _wheel(self.win.scroll.viewport(), notches)
+                QTest.qWait(80)
+                self.assertNotEqual(self.indicator.drawn_top(), 0, "the content is pulled away")
+                self.assertGreater(self.indicator._level, 0.0)
+                handle = self.indicator._handle()
+                self.assertLess(handle.height(), full.height())
+                self.assertEqual(getattr(handle, edge)(), getattr(full, edge)(), "pressed against the edge")
+                QTest.qWait(OverlayScrollBar.BOUNCE_MS + 100)
+                self.assertEqual(self.indicator.drawn_top(), 0)
+
+    def test_the_handle_never_takes_the_mouse(self):
+        _wheel(self.win.scroll.viewport(), 1)
+        QTest.qWait(OverlayScrollBar.FADE_IN_MS + 50)
+        self.assertTrue(self.indicator.testAttribute(Qt.WA_TransparentForMouseEvents), "nothing to drag")
+
+    def test_only_scrolling_shows_the_handle(self):
+        self.indicator.flash()  # As adding a row or dragging one does.
+        QTest.qWait(OverlayScrollBar.FADE_IN_MS + 50)
+        self.assertEqual(self.indicator._level, 0.0)
 
 
 if __name__ == "__main__":
