@@ -1,0 +1,260 @@
+"""Markdown tests: parsing, the formatting commands, and Markdown in a note's items.
+
+Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
+"""
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QFont, QTextCharFormat  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QTextEdit  # noqa: E402
+
+from desktopnote import markdown, md_edit  # noqa: E402
+from desktopnote.models import Item, Note  # noqa: E402
+from desktopnote.note_window import NoteWindow  # noqa: E402
+from desktopnote.theme import LIGHT  # noqa: E402
+
+_app = QApplication.instance() or QApplication(sys.argv)
+_app.setQuitOnLastWindowClosed(False)
+
+
+def styled(line: str, full: bool = True) -> list[tuple[str, str]]:
+    """Returns (text, role) for each span of a line."""
+    spans, _ = markdown.line_spans(line, full)
+    return [(line[s.start:s.end], s.role) for s in spans]
+
+
+class ParseTest(unittest.TestCase):
+    """Marks and styled runs are found where they stand in the text."""
+
+    def test_inline_styles(self):
+        self.assertEqual(styled("**b** *i* ~~s~~ `c`"), [
+            ("**", "mark"), ("b", "bold"), ("**", "mark"), ("*", "mark"), ("i", "italic"), ("*", "mark"),
+            ("~~", "mark"), ("s", "strike"), ("~~", "mark"), ("`", "mark"), ("c", "code"), ("`", "mark")])
+
+    def test_italic_after_bold_and_triple_marks(self):
+        self.assertIn(("coffee", "italic"), styled("the **old town**, then *coffee*"))
+        self.assertEqual({r for t, r in styled("***both***") if t == "both"}, {"bold", "italic"})
+
+    def test_a_closing_mark_may_follow_a_space(self):
+        self.assertIn(("Hello ", "bold"), styled("**Hello **"))
+        self.assertEqual(styled("a ** b"), [], "an opening mark must not be followed by a space")
+
+    def test_plain_text_stays_plain(self):
+        for line in ("snake_case_name", "a * b * c", "**unclosed", "#nope", "price: 5 * 3"):
+            self.assertEqual(styled(line), [], line)
+
+    def test_code_and_link_targets_hold_no_styles(self):
+        self.assertEqual(styled("`**x**`"), [("`", "mark"), ("**x**", "code"), ("`", "mark")])
+        self.assertIn(("**", "mark"), styled("[a **b**](https://x.y/__z__)"))
+        self.assertNotIn(("z", "bold"), styled("[a](https://x.y/__z__)"))
+
+    def test_block_syntax_only_when_full(self):
+        self.assertEqual(styled("# Head")[:2], [("# ", "mark"), ("Head", "h1")])
+        self.assertEqual(styled("- item")[0], ("- ", "bullet"))
+        self.assertEqual(styled("  12. twelve")[0], ("12. ", "bullet"))
+        self.assertEqual(styled("> said")[:2], [("> ", "mark"), ("said", "quote")])
+        self.assertEqual(styled("# Head", full=False), [])
+        self.assertEqual(styled("- item", full=False), [])
+
+    def test_fenced_code(self):
+        lines = ["```", "**not bold**", "```", "**bold**"]
+        in_fence, roles = False, []
+        for line in lines:
+            spans, in_fence = markdown.line_spans(line, in_fence=in_fence)
+            roles.append([s.role for s in spans])
+        self.assertEqual(roles, [["mark"], ["fence"], ["mark"], ["mark", "bold", "mark"]])
+
+    def test_plain_drops_marks_for_labels(self):
+        self.assertEqual(markdown.plain("# Title\n- **buy** [milk](https://x.y)"), "Title\nbuy milk")
+        note = Note(items=[Item(text="## **Shopping**")])
+        self.assertEqual(note.label(), "Shopping")
+
+    def test_links_open_only_web_addresses(self):
+        line = "see [docs](https://a.b/c), https://x.y/z. [f](file:///c:/x) `https://q.r`"
+        self.assertEqual(markdown.link_at(line, 5), "https://a.b/c")
+        self.assertEqual(markdown.link_at(line, 30), "https://x.y/z", "the full stop is not part of it")
+        self.assertIsNone(markdown.link_at(line, line.index("[f]") + 1), "a file link is ignored")
+        self.assertIsNone(markdown.link_at(line, line.index("q.r")), "code is not a link")
+
+    def test_list_continuation(self):
+        self.assertEqual(markdown.list_prefix("  - x"), "  - ")
+        self.assertEqual(markdown.list_prefix("9) y"), "10) ")
+        self.assertIsNone(markdown.list_prefix("plain"))
+
+
+class CommandTest(unittest.TestCase):
+    """The formatting commands add and remove marks around the selection."""
+
+    def setUp(self):
+        self.edit = QTextEdit()
+        self.edit.setAcceptRichText(False)
+
+    def tearDown(self):
+        self.edit.deleteLater()
+
+    def set(self, text, start, end=None):
+        self.edit.setPlainText(text)
+        cursor = self.edit.textCursor()
+        cursor.setPosition(start)
+        if end is not None:
+            cursor.setPosition(end, cursor.MoveMode.KeepAnchor)
+        self.edit.setTextCursor(cursor)
+
+    def text(self):
+        return self.edit.toPlainText()
+
+    def test_toggle_inline_wraps_and_unwraps(self):
+        self.set("make this bold", 5, 9)
+        md_edit.toggle_inline(self.edit, "**")
+        self.assertEqual(self.text(), "make **this** bold")
+        self.assertEqual(self.edit.textCursor().selectedText(), "this", "the word stays selected")
+        md_edit.toggle_inline(self.edit, "**")
+        self.assertEqual(self.text(), "make this bold")
+        self.set("**this**", 0, 8)
+        md_edit.toggle_inline(self.edit, "**")
+        self.assertEqual(self.text(), "this", "a selection with its marks is unwrapped")
+
+    def test_toggle_inline_without_selection_puts_the_caret_between(self):
+        self.set("ab", 1)
+        md_edit.toggle_inline(self.edit, "*")
+        self.assertEqual(self.text(), "a**b")
+        self.assertEqual(self.edit.textCursor().position(), 2)
+
+    def test_toggle_prefix(self):
+        self.set("one\ntwo", 0, 7)
+        md_edit.toggle_prefix(self.edit, "number")
+        self.assertEqual(self.text(), "1. one\n2. two")
+        md_edit.toggle_prefix(self.edit, "bullet")
+        self.assertEqual(self.text(), "- one\n- two", "another list style replaces the marker")
+        md_edit.toggle_prefix(self.edit, "bullet")
+        self.assertEqual(self.text(), "one\ntwo", "the same style again removes it")
+
+    def test_toggle_prefix_keeps_the_caret_in_the_text(self):
+        self.set("title", 3)
+        md_edit.toggle_prefix(self.edit, "h2")
+        self.assertEqual(self.text(), "## title")
+        self.assertEqual(self.edit.textCursor().position(), 6)
+
+    def test_insert_link(self):
+        self.set("read this", 5, 9)
+        md_edit.insert_link(self.edit)
+        self.assertEqual(self.text(), "read [this](https://)")
+        self.assertEqual(self.edit.textCursor().selectedText(), "https://", "the address is ready to type over")
+        self.set("https://x.y", 0, 11)
+        md_edit.insert_link(self.edit)
+        self.assertEqual(self.text(), "[](https://x.y)")
+
+    def test_continue_list(self):
+        self.set("- milk", 6)
+        self.assertTrue(md_edit.continue_list(self.edit))
+        self.assertEqual(self.text(), "- milk\n- ")
+        self.assertTrue(md_edit.continue_list(self.edit), "Enter on an empty marker ends the list")
+        self.assertEqual(self.text(), "- milk\n")
+        self.set("plain", 5)
+        self.assertFalse(md_edit.continue_list(self.edit))
+
+
+class NoteMarkdownTest(unittest.TestCase):
+    """Items style their Markdown in place and take the formatting shortcuts."""
+
+    def setUp(self):
+        items = [Item(type="text", text="# Head\n**bold**"), Item(type="todo", text="# not a heading")]
+        self.win = NoteWindow(Note(w=300, h=260, items=items), LIGHT, 60, 1.0)
+        self.win.show()
+        QTest.qWait(50)
+
+    def tearDown(self):
+        self.win.close()
+        self.win.deleteLater()
+
+    def char_format(self, row, position):
+        block = row.editor.document().findBlock(position)
+        formats = block.layout().formats()
+        for fmt in formats:
+            if fmt.start <= position - block.position() < fmt.start + fmt.length:
+                return QTextCharFormat(fmt.format)
+        return None
+
+    def test_text_items_style_blocks_and_to_dos_only_inline(self):
+        text_row, todo_row = self.win.rows
+        heading = self.char_format(text_row, 3)
+        self.assertGreater(heading.fontPointSize(), text_row.editor.font().pointSizeF())
+        self.assertEqual(self.char_format(text_row, 9).fontWeight(), QFont.Bold)
+        self.assertIsNone(self.char_format(todo_row, 3), "a to-do takes no headings")
+        self.assertEqual(text_row.item.text, "# Head\n**bold**", "styling leaves the text as typed")
+
+    def mark_width(self, row, start, end):
+        cursor = row.editor.textCursor()
+        cursor.setPosition(start)
+        left = row.editor.cursorRect(cursor).x()
+        cursor.setPosition(end)
+        return row.editor.cursorRect(cursor).x() - left
+
+    def test_marks_show_only_while_the_item_is_edited(self):
+        row = self.win.rows[0]  # "# Head\n**bold**"
+        self.assertEqual(self.mark_width(row, 7, 9), 0, "read: the marks take no room")
+        self.win.set_editing(True)
+        row.focus_editor()
+        QTest.qWait(20)
+        self.assertGreater(self.mark_width(row, 7, 9), 0, "edited: the marks show")
+        self.win.rows[1].focus_editor()
+        QTest.qWait(20)
+        self.assertEqual(self.mark_width(row, 7, 9), 0, "another item edited: hidden again")
+        self.assertEqual(row.item.text, "# Head\n**bold**")
+
+    def test_italic_leaves_room_after_its_slant(self):
+        row = self.win.rows[0]
+        row.editor.setPlainText("*ab*")
+        self.assertGreater(self.char_format(row, 2).fontLetterSpacing(), 0, "the last italic letter")
+        self.assertEqual(self.char_format(row, 1).fontLetterSpacing(), 0)
+
+    def test_heading_follows_the_text_size(self):
+        row = self.win.rows[0]
+        before = self.char_format(row, 3).fontPointSize()
+        self.win.set_text_scale(1.3)
+        self.assertAlmostEqual(self.char_format(row, 3).fontPointSize(), before * 1.3, places=1)
+
+    def test_shortcuts_change_the_item_text(self):
+        self.win.set_editing(True)
+        row = self.win.rows[1]
+        row.focus_editor()
+        cursor = row.editor.textCursor()
+        cursor.setPosition(2)
+        cursor.setPosition(5, cursor.MoveMode.KeepAnchor)
+        row.editor.setTextCursor(cursor)
+        QTest.keyClick(row.editor, Qt.Key_B, Qt.ControlModifier)
+        self.assertEqual(row.item.text, "# **not** a heading")
+
+    def test_enter_continues_a_list_only_in_text_items(self):
+        self.win.set_editing(True)
+        row = self.win.rows[0]
+        row.editor.setPlainText("- one")
+        row.focus_editor()
+        QTest.keyClick(row.editor, Qt.Key_Return)
+        self.assertEqual(row.item.text, "- one\n- ")
+        todo = self.win.rows[1]
+        todo.focus_editor()
+        QTest.keyClick(todo.editor, Qt.Key_Return)
+        self.assertEqual(len(self.win.rows), 3, "Enter in a to-do still adds an item")
+
+    def test_click_opens_a_link_while_reading(self):
+        row = self.win.rows[0]
+        row.editor.setPlainText("go to https://example.com now")
+        QTest.qWait(20)
+        cursor = row.editor.textCursor()
+        cursor.setPosition(10)
+        pos = row.editor.cursorRect(cursor).center()
+        with mock.patch("desktopnote.items.QDesktopServices.openUrl") as open_url:
+            QTest.mouseClick(row.editor.viewport(), Qt.LeftButton, pos=pos)
+        open_url.assert_called_once()
+        self.assertEqual(open_url.call_args[0][0].toString(), "https://example.com")
+
+
+if __name__ == "__main__":
+    unittest.main()

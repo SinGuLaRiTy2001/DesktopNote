@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Markdown in items, shown styled; its marks show, faint, only in the item being edited. Text
+  items take headings, lists, quotes and code blocks; every item takes bold, italic, strike, code
+  and links. `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection, and `Enter`
+  continues a list. A click opens a link (`Ctrl`+click while editing).
+
 ## [1.0.0] - 2026-12-12
 
 The first stable release. It holds everything in the release candidates below.

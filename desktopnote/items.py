@@ -14,11 +14,13 @@ from PySide6.QtCore import (
     QSize,
     Qt,
     QTimer,
+    QUrl,
     Signal,
 )
 from PySide6.QtGui import (
     QColor,
     QCursor,
+    QDesktopServices,
     QFont,
     QFontMetrics,
     QFontMetricsF,
@@ -47,7 +49,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, motion, win_effects
+from . import icons, markdown, md_edit, motion, win_effects
 from .dates import format_due, humanize_delta, reminder_state
 from .i18n import tr
 from .models import Item
@@ -94,6 +96,11 @@ def glyph_midline_offset(font: QFont) -> float:
 class AutoTextEdit(QTextEdit):
     """Plain-text editor that grows to fit its content and never scrolls itself.
 
+    With enable_markdown(), it styles Markdown in place (see md_edit.py), showing the marks only
+    while the text is edited and focused. It takes Ctrl+B, Ctrl+I,
+    Ctrl+Shift+X and Ctrl+K for bold, italic, strike and links, continues lists on Enter, and
+    opens a link on a click (with Ctrl held while editing).
+
     Signals:
         textEdited: Emitted with the full plain text whenever the text changes.
         returnPressed: Emitted on Enter (without Shift) when ``submit_on_enter`` is set.
@@ -137,7 +144,51 @@ class AutoTextEdit(QTextEdit):
         self.textChanged.connect(lambda: self.textEdited.emit(self.toPlainText()))
         self._struck = 0.0  # How much of the strike line is drawn, 0..1 along the text.
         self._strike_tween: motion.Tween | None = None
+        self._markdown: md_edit.MarkdownHighlighter | None = None
+        self._link_press: str | None = None  # The link a left press landed on.
+        self._press_at: int | None = None  # Where a click that revealed the marks landed in the text.
         self._fit_height()
+
+    def enable_markdown(self, full: bool) -> None:
+        """Styles Markdown in the text: all of it, or only the inline styles if not ``full``."""
+        self._markdown = md_edit.MarkdownHighlighter(self.document(), full)
+
+    def _reveal_marks(self) -> None:
+        """Shows the Markdown marks while the text is edited and focused, else hides them."""
+        if self._markdown is not None:
+            self._markdown.set_revealed(self.hasFocus() and not self.isReadOnly())
+
+    def focusInEvent(self, e):
+        if (self._markdown is not None and not self._markdown.revealed and not self.isReadOnly()
+                and e.reason() == Qt.MouseFocusReason):
+            # Revealing moves the text, so the click keeps the place it landed on before.
+            self._press_at = self.cursorForPosition(self.viewport().mapFromGlobal(QCursor.pos())).position()
+        super().focusInEvent(e)
+        self._reveal_marks()
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        self._reveal_marks()
+
+    def set_markdown_colors(self, mark: QColor, quote: QColor) -> None:
+        """Sets the colour of Markdown marks and of quoted text."""
+        if self._markdown is not None:
+            self._markdown.set_colors(mark, quote)
+
+    def link_at(self, pos: QPoint) -> str | None:
+        """Returns the web address of the link under viewport position ``pos``, or None."""
+        if self._markdown is None:
+            return None
+        cursor = self.cursorForPosition(pos)
+        block = cursor.block()
+        rect = self.cursorRect(cursor)
+        if abs(rect.center().y() - pos.y()) > rect.height():  # Below the last line.
+            return None
+        return markdown.link_at(block.text(), cursor.position() - block.position())
+
+    def _link_ready(self, e) -> bool:
+        """Returns whether a click now opens links: always while read-only, else with Ctrl."""
+        return self.isReadOnly() or bool(e.modifiers() & Qt.ControlModifier)
 
     def sizeHint(self) -> QSize:
         return QSize(120, self.height())
@@ -220,12 +271,15 @@ class AutoTextEdit(QTextEdit):
             # editor (its text colour) the viewport stops inheriting fonts and would keep its
             # first size forever, so the new font is handed over explicitly.
             self.viewport().setFont(self.font())
+            if self._markdown is not None:
+                self._markdown.restyle()  # Headings and code are sized from the font.
             self._fit_height()
 
     def setReadOnly(self, ro: bool) -> None:
         """Switches read-only mode, keeping text selectable and links clickable while read-only."""
         super().setReadOnly(ro)
-        self.viewport().setCursor(Qt.ArrowCursor if ro else Qt.IBeamCursor)
+        self.viewport().setCursor(self._rest_cursor())
+        self._reveal_marks()
         if ro:
             self.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
 
@@ -236,6 +290,32 @@ class AutoTextEdit(QTextEdit):
         if self.isReadOnly():
             self.editRequested.emit()
         super().mouseDoubleClickEvent(e)
+
+    def mousePressEvent(self, e):
+        link = self.link_at(e.position().toPoint()) if e.button() == Qt.LeftButton else None
+        self._link_press = link if link and self._link_ready(e) else None
+        super().mousePressEvent(e)
+        at, self._press_at = self._press_at, None
+        if at is not None and e.button() == Qt.LeftButton and not e.modifiers() & Qt.ShiftModifier:
+            cursor = self.textCursor()
+            cursor.setPosition(at)
+            self.setTextCursor(cursor)
+
+    def mouseMoveEvent(self, e):
+        super().mouseMoveEvent(e)
+        if not e.buttons():
+            over = self._link_ready(e) and self.link_at(e.position().toPoint()) is not None
+            self.viewport().setCursor(Qt.PointingHandCursor if over else self._rest_cursor())
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        link, self._link_press = self._link_press, None
+        if (link and e.button() == Qt.LeftButton and not self.textCursor().hasSelection()
+                and self.link_at(e.position().toPoint()) == link):
+            QDesktopServices.openUrl(QUrl(link))
+
+    def _rest_cursor(self) -> Qt.CursorShape:
+        return Qt.ArrowCursor if self.isReadOnly() else Qt.IBeamCursor
 
     def event(self, e):
         """Reports Tab and Shift+Tab while editing instead of moving the focus."""
@@ -259,7 +339,26 @@ class AutoTextEdit(QTextEdit):
         if key == Qt.Key_Escape:
             self.escapePressed.emit()
             return
+        if self._markdown is not None and not self.isReadOnly() and self._markdown_key(e):
+            return
         super().keyPressEvent(e)
+
+    def _markdown_key(self, e) -> bool:
+        """Runs a Markdown shortcut, or continues a list on Enter; True if the key was used."""
+        mods = e.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier)
+        commands = {
+            (Qt.Key_B, Qt.ControlModifier): lambda: md_edit.toggle_inline(self, "**"),
+            (Qt.Key_I, Qt.ControlModifier): lambda: md_edit.toggle_inline(self, "*"),
+            (Qt.Key_X, Qt.ControlModifier | Qt.ShiftModifier): lambda: md_edit.toggle_inline(self, "~~"),
+            (Qt.Key_K, Qt.ControlModifier): lambda: md_edit.insert_link(self),
+        }
+        command = commands.get((e.key(), mods))
+        if command is not None:
+            command()
+            return True
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and not mods and self._markdown.full:
+            return md_edit.continue_list(self)
+        return False
 
 
 # --- Title -------------------------------------------------------------------
@@ -691,6 +790,7 @@ class ItemRow(QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
         self.editor = AutoTextEdit(item.text, "", submit_on_enter=item.type != "text", parent=self)
+        self.editor.enable_markdown(full=item.type == "text")
         self.editor.textEdited.connect(self._on_text)
         self.editor.returnPressed.connect(lambda: self.newItemAfter.emit(self))
         self.editor.insertPressed.connect(lambda: self.insertBelow.emit(self))
@@ -747,6 +847,7 @@ class ItemRow(QWidget):
         self.theme = theme
         self.del_btn.theme = theme
         self.del_btn.update()
+        self.editor.set_markdown_colors(css_color(theme.secondary), css_color(theme.secondary))
         self.refresh()
 
     def set_editing(self, editing: bool) -> None:

@@ -29,6 +29,7 @@ line lets scripts and AI agents add to your notes too.
 - Reminders turn orange when they are due within the hour and show a Windows notification when due.
 - Optional note titles, and items you reorder by click-and-hold, then drag.
 - Undo and redo for every change in a note, keyboard shortcuts, and text selection across items.
+- Markdown styling in items.
 - Find text in a note or in all notes.
 - Colour tags, from a set of preset colours or any custom colour, so notes are easy to tell apart.
 - Keep on Top for notes that should stay above other windows.
@@ -132,6 +133,11 @@ the pencil at the bottom right, to edit it; tap **Done** or press `Esc` to finis
 and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item below. Drag, or hold
 `Shift` and use the arrow keys, to select text across items; right-click it to cut, copy or paste.
 `Ctrl+Z` and `Ctrl+Y` undo and redo any change in the note.
+
+**Markdown.** Items take Markdown and show it styled; the marks show only in the item you edit: `**bold**`, `*italic*`,
+`~~strike~~`, `` `code` `` and `[links](https://...)`; text items also take `#` headings, `-` and
+`1.` lists, `>` quotes and ```` ``` ```` code blocks. `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K`
+format the selection. Click a link to open it, or `Ctrl`+click while editing.
 
 **Find.** `Ctrl+F` finds text in the note; `Enter` and `Shift+Enter` go to the next and previous
 match. The button next to the arrows switches to all notes, listing every match above the bar;

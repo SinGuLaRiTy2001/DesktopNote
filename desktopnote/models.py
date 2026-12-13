@@ -14,6 +14,8 @@ from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import Literal
 
+from . import markdown
+
 log = logging.getLogger(__name__)
 
 ItemType = Literal["text", "todo", "reminder"]
@@ -191,9 +193,10 @@ class Note:
     def label(self) -> str:
         """Returns the title, else the first non-empty line of the items, or "" if empty.
 
-        Runs of whitespace in the returned line are collapsed to single spaces.
+        Markdown marks are left out of item text, and runs of whitespace in the returned line are
+        collapsed to single spaces.
         """
-        for text in [self.title] + [item.text for item in self.items]:
+        for text in [self.title] + [markdown.plain(item.text) for item in self.items]:
             for line in text.splitlines():
                 if line.strip():
                     return " ".join(line.split())

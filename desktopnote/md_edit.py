@@ -1,0 +1,239 @@
+"""Markdown in an item editor: in-place styling, and the commands that add or remove marks."""
+from __future__ import annotations
+
+import re
+
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument
+from PySide6.QtWidgets import QTextEdit
+
+from . import markdown
+from .theme import CODE_FAMILIES
+
+HEADING_SCALE = {"h1": 1.35, "h2": 1.18, "h3": 1.0}  # Heading sizes over the body text; all are bold.
+CODE_SCALE = 0.94  # Monospace looks larger than the body font at the same size.
+IN_FENCE = 1  # Block state of a line that opens or continues fenced code.
+HIDDEN_PT = 0.1  # Hidden marks: this small, they take no width and leave the line height as it is.
+ITALIC_ROOM = 0.18  # Space after an italic run, in widths of an "n", so its slant clears what follows.
+
+
+class MarkdownHighlighter(QSyntaxHighlighter):
+    """Styles Markdown where it stands; the marks stay in the text.
+
+    Revealed (while the item is edited), the marks show in a fainter colour; otherwise they are
+    hidden, taking no room, and only the styled text shows. List markers always show.
+
+    Attributes:
+        full: Whether block syntax applies (text items) or only inline styles (to-dos, reminders).
+        revealed: Whether the marks show.
+    """
+
+    def __init__(self, document: QTextDocument, full: bool):
+        super().__init__(document)
+        self.full = full
+        self.revealed = False
+        self._mark = QColor()
+        self._quote = QColor()
+        self._formats: dict[frozenset, QTextCharFormat] = {}
+
+    def set_colors(self, mark: QColor, quote: QColor) -> None:
+        """Sets the colour of the marks and of quoted text, and restyles the text."""
+        self._mark, self._quote = QColor(mark), QColor(quote)
+        self.restyle()
+
+    def set_revealed(self, revealed: bool) -> None:
+        """Shows or hides the marks."""
+        if revealed != self.revealed:
+            self.revealed = revealed
+            self.restyle()
+
+    def restyle(self) -> None:
+        """Restyles all text, after a change of colours or of the editor's font."""
+        self._formats.clear()
+        self.rehighlight()
+
+    def highlightBlock(self, text: str) -> None:
+        in_fence = self.previousBlockState() == IN_FENCE
+        spans, after = markdown.line_spans(text, self.full, in_fence)
+        self.setCurrentBlockState(IN_FENCE if after else 0)
+        if not spans:
+            return
+        roles: list[set[str]] = [set() for _ in text]
+        for span in spans:
+            for i in range(span.start, span.end):
+                roles[i].add(span.role)
+            if span.role == "italic":
+                roles[span.end - 1].add("italic end")
+        start = 0
+        for i in range(1, len(text) + 1):
+            if i == len(text) or roles[i] != roles[start]:
+                if roles[start]:
+                    self.setFormat(start, i - start, self._format(frozenset(roles[start])))
+                start = i
+
+    def _format(self, roles: frozenset) -> QTextCharFormat:
+        """Returns the character format of a run with the given roles."""
+        fmt = self._formats.get(roles)
+        if fmt is not None:
+            return fmt
+        fmt = QTextCharFormat()
+        base = self.document().defaultFont().pointSizeF()
+        heading = next((r for r in roles if r in HEADING_SCALE), None)
+        if heading:
+            fmt.setFontPointSize(base * HEADING_SCALE[heading])
+            fmt.setFontWeight(QFont.DemiBold)
+        if "bold" in roles:
+            fmt.setFontWeight(QFont.Bold)
+        if "italic" in roles:
+            fmt.setFontItalic(True)
+        if "italic end" in roles:
+            font = QFont(self.document().defaultFont())
+            fmt.setFontLetterSpacingType(QFont.AbsoluteSpacing)
+            fmt.setFontLetterSpacing(QFontMetricsF(font).horizontalAdvance("n") * ITALIC_ROOM)
+        if "strike" in roles:
+            fmt.setFontStrikeOut(True)
+        if "link" in roles:
+            fmt.setFontUnderline(True)
+        if roles & {"code", "fence"}:
+            fmt.setFontFamilies(CODE_FAMILIES)
+            fmt.setFontPointSize(base * CODE_SCALE)
+        if "quote" in roles:
+            fmt.setForeground(self._quote)
+        if "bullet" in roles or ("mark" in roles and self.revealed):
+            fmt.setForeground(self._mark)
+        elif "mark" in roles:
+            fmt.setFontPointSize(HIDDEN_PT)
+            fmt.setFontLetterSpacing(0)
+            fmt.setForeground(QColor(0, 0, 0, 0))
+        self._formats[roles] = fmt
+        return fmt
+
+
+# --- Commands ----------------------------------------------------------------
+LINE_PREFIXES = {"bullet": "- ", "number": "1. ", "quote": "> ", "h1": "# ", "h2": "## ", "h3": "### "}
+_BLOCK_PREFIX = re.compile(r"(#{1,3} +|> ?| *[-*+] +| *\d{1,9}[.)] +)")
+
+
+def toggle_inline(edit: QTextEdit, mark: str) -> None:
+    """Wraps the selection in ``mark`` (e.g. "**"), or unwraps it if it already is.
+
+    Without a selection, inserts a pair of marks with the caret between them.
+    """
+    cursor = edit.textCursor()
+    doc_text = edit.toPlainText()
+    start, end = cursor.selectionStart(), cursor.selectionEnd()
+    n = len(mark)
+    cursor.beginEditBlock()
+    if start == end:
+        cursor.insertText(mark + mark)
+        cursor.setPosition(start + n)
+    elif doc_text[start - n:start] == mark and doc_text[end:end + n] == mark:  # Marks just outside.
+        _replace(cursor, end, end + n, "")
+        _replace(cursor, start - n, start, "")
+        _select(cursor, start - n, end - n)
+    elif end - start >= 2 * n and doc_text[start:start + n] == mark and doc_text[end - n:end] == mark:
+        _replace(cursor, end - n, end, "")
+        _replace(cursor, start, start + n, "")
+        _select(cursor, start, end - 2 * n)
+    else:
+        _replace(cursor, end, end, mark)
+        _replace(cursor, start, start, mark)
+        _select(cursor, start + n, end + n)
+    cursor.endEditBlock()
+    edit.setTextCursor(cursor)
+
+
+def toggle_prefix(edit: QTextEdit, kind: str) -> None:
+    """Gives the selected lines a block style (a key of LINE_PREFIXES), or takes it off.
+
+    If every selected line already has that style, it is removed; otherwise each line's current
+    block mark is replaced. Numbered lines count up from 1. The caret keeps its place in the text.
+    """
+    cursor = edit.textCursor()
+    doc = edit.document()
+    first = doc.findBlock(cursor.selectionStart()).blockNumber()
+    last = doc.findBlock(cursor.selectionEnd()).blockNumber()
+    caret_line = doc.findBlock(cursor.position())
+    caret_col = cursor.position() - caret_line.position()
+    caret_line = caret_line.blockNumber()
+    prefix = LINE_PREFIXES[kind]
+
+    def current(n: int) -> str:
+        m = _BLOCK_PREFIX.match(doc.findBlockByNumber(n).text())
+        return m.group(0) if m else ""
+
+    def has(mark: str) -> bool:
+        return mark.strip()[:-1].isdigit() if kind == "number" else mark.strip() == prefix.strip()
+
+    remove = all(has(current(n)) for n in range(first, last + 1))
+    cursor.beginEditBlock()
+    for n in range(first, last + 1):
+        old = current(n)
+        new = "" if remove else (f"{n - first + 1}. " if kind == "number" else prefix)
+        at = doc.findBlockByNumber(n).position()
+        _replace(cursor, at, at + len(old), new)
+        if n == caret_line:
+            caret_col = len(new) if caret_col < len(old) else caret_col + len(new) - len(old)
+    cursor.endEditBlock()
+    if first == last:
+        cursor.setPosition(doc.findBlockByNumber(caret_line).position() + caret_col)
+    else:
+        end = doc.findBlockByNumber(last)
+        _select(cursor, doc.findBlockByNumber(first).position(), end.position() + len(end.text()))
+    edit.setTextCursor(cursor)
+
+
+def insert_link(edit: QTextEdit) -> None:
+    """Turns the selection into a link with the address selected, or inserts an empty link.
+
+    A selection that is itself a web address becomes the link's address.
+    """
+    cursor = edit.textCursor()
+    text = cursor.selectedText()
+    start = cursor.selectionStart()
+    cursor.beginEditBlock()
+    if re.fullmatch(r"(https?://|mailto:)\S+", text, re.I):
+        cursor.insertText(f"[]({text})")
+        cursor.setPosition(start + 1)
+    elif text:
+        cursor.insertText(f"[{text}](https://)")
+        _select(cursor, start + len(text) + 3, start + len(text) + 11)
+    else:
+        cursor.insertText("[](https://)")
+        cursor.setPosition(start + 1)
+    cursor.endEditBlock()
+    edit.setTextCursor(cursor)
+
+
+def continue_list(edit: QTextEdit) -> bool:
+    """Handles Enter on a list line: the next line gets the next marker; True if handled.
+
+    Enter on a line that holds only its marker ends the list instead, clearing the marker.
+    """
+    cursor = edit.textCursor()
+    if cursor.hasSelection():
+        return False
+    block = cursor.block()
+    line = block.text()
+    prefix = markdown.list_prefix(line)
+    if prefix is None or cursor.position() - block.position() < markdown.marker_length(line):
+        return False
+    if not line[markdown.marker_length(line):].strip():
+        _replace(cursor, block.position(), block.position() + len(line), "")
+        edit.setTextCursor(cursor)
+        return True
+    cursor.insertText("\n" + prefix)
+    edit.setTextCursor(cursor)
+    return True
+
+
+def _replace(cursor: QTextCursor, start: int, end: int, text: str) -> None:
+    """Replaces the characters from ``start`` to ``end`` with ``text``."""
+    cursor.setPosition(start)
+    cursor.setPosition(end, QTextCursor.KeepAnchor)
+    cursor.insertText(text)
+
+
+def _select(cursor: QTextCursor, start: int, end: int) -> None:
+    """Selects from ``start`` to ``end``."""
+    cursor.setPosition(start)
+    cursor.setPosition(end, QTextCursor.KeepAnchor)

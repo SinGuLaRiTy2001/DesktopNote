@@ -67,6 +67,7 @@ def tag_color(tint: str) -> str | None:
 
 
 FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI"]  # System fonts, by name only.
+CODE_FAMILIES = ["Cascadia Mono", "Consolas", "Microsoft YaHei UI"]  # Markdown code, the same way.
 
 # --- Corner radii ------------------------------------------------------------
 
