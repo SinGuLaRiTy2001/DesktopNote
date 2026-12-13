@@ -18,7 +18,7 @@ line lets scripts and AI agents add to your notes too.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" width="860" alt="DesktopNote notes on the desktop">
+  <img src="docs/screenshot-light.png" width="860" alt="DesktopNote notes with to-dos, reminders, Markdown, code and an item open in its own panel">
 </picture>
 
 ## Features

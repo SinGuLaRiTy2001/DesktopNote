@@ -1,4 +1,4 @@
-"""Takes the README screenshots: a few sample notes on a soft wallpaper, light and dark.
+"""Takes the README screenshots: sample notes showing the main features, light and dark.
 
 The notes are real app windows over a stand-in wallpaper, captured from the screen, so the
 frosted glass shows as it does on a desktop. The scene is placed on the monitor with the highest
@@ -22,7 +22,11 @@ from PySide6.QtGui import QColor, QGuiApplication, QLinearGradient, QPainter, QR
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 DOCS = H.REPO / "docs"
-SCENE_W, SCENE_H = 860, 460  # Captured area in logical px.
+SCENE_W, SCENE_H = 1100, 540  # Captured area in logical px.
+# Note geometry (x, y, w, h) in the scene, per note of content(); then the item panel's.
+LAYOUT = [(36, 40, 300, 254), (36, 334, 300, 104), (376, 30, 330, 232), (376, 302, 330, 196),
+          (746, 44, 310, 172)]
+PANEL = (766, 256, 300, 210)
 # Wallpaper per theme: base gradient top and bottom, then soft blobs (x, y, radius, colour).
 WALLPAPERS = {
     "light": ("#e9eef6", "#f6eef2", [(0.15, 0.25, 0.45, "#a9c8f0"), (0.80, 0.20, 0.40, "#f3b6cf"),
@@ -33,23 +37,37 @@ WALLPAPERS = {
 
 
 def content(language: str) -> list[tuple[str, str, list]]:
-    """Returns (title, tint, items) for each sample note in language."""
+    """Returns (title, tint, items) for each sample note in language, in LAYOUT's order."""
     now = datetime.now().replace(second=0, microsecond=0)
     soon = (now + timedelta(minutes=40 - now.minute % 5)).isoformat()  # A round time, about 40 min away.
     later = (now + timedelta(days=1)).replace(hour=9, minute=30).isoformat()
+    code = "```python\ndef greet(name: str) -> str:\n    # Say hello\n    return f\"Hi, {name}!\"\n```"
     if language == "zh":
         return [
             ("本周", "sky", [("todo", "整理会议纪要", {"done": True}), ("todo", "回复设计反馈"),
                             ("reminder", "提交报告", {"due": soon}), ("reminder", "预约牙医", {"due": later})]),
-            ("购物清单", "strawberry", [("todo", "牛奶"), ("todo", "面包", {"done": True}), ("todo", "咖啡豆")]),
             ("", "lemon", [("text", "灵感：把记事板做成像玻璃一样轻盈。\n用颜色标签区分每一张。")]),
+            ("发布说明", "lavender", [("text", "## 新功能\n支持 **粗体**、*斜体* 和 ~~删除线~~。\n"
+                                              "- 标题和列表\n- 引用和 `行内代码`\n> 输入时即可看到样式。\n"
+                                              "详见 [GitHub](https://github.com)。")]),
+            ("代码片段", "pistachio", [("text", code), ("todo", "为 `greet` 写测试")]),
+            ("里斯本之旅", "apricot", [("todo", "订机票", {"done": True}),
+                                      ("text", "## 行李清单\n- 护照\n- 充电器\n- **防晒霜**", {"panel": True}),
+                                      ("todo", "预订餐厅")]),
         ]
     return [
         ("This week", "sky", [("todo", "Tidy up meeting notes", {"done": True}), ("todo", "Reply to design feedback"),
                               ("reminder", "Hand in the report", {"due": soon}),
                               ("reminder", "Book the dentist", {"due": later})]),
-        ("Groceries", "strawberry", [("todo", "Milk"), ("todo", "Bread", {"done": True}), ("todo", "Coffee beans")]),
         ("", "lemon", [("text", "Idea: notes as light as a sheet of glass.\nColour tags tell them apart.")]),
+        ("Release notes", "lavender", [("text", "## What's new\nNotes take **bold**, *italic* and ~~strike~~.\n"
+                                                "- Headings and lists\n- Quotes and `inline code`\n"
+                                                "> Styled as you type.\nRead more on [GitHub](https://github.com).")]),
+        ("Snippets", "pistachio", [("text", code), ("todo", "Add a test for `greet`")]),
+        ("Trip to Lisbon", "apricot", [("todo", "Book the flights", {"done": True}),
+                                       ("text", "## Packing list\n- Passport\n- Charger\n- **Sunscreen**",
+                                        {"panel": True}),
+                                       ("todo", "Reserve a table")]),
     ]
 
 
@@ -96,9 +114,13 @@ def main() -> int:
     wall.setGeometry(scene)
     wall.show()
     x0, y0 = scene.x(), scene.y()
-    layout = [(x0 + 40, y0 + 50, 300, 254), (x0 + 380, y0 + 40, 272, 182), (x0 + 540, y0 + 270, 272, 112)]
-    notes = [H.note(x, y, w, h, title, items, tint=tint)
-             for (x, y, w, h), (title, tint, items) in zip(layout, content(args.language))]
+    panel = [x0 + PANEL[0], y0 + PANEL[1], PANEL[2], PANEL[3]]
+    notes = []
+    for (x, y, w, h), (title, tint, items) in zip(LAYOUT, content(args.language)):
+        # An item marked {"panel": True} opens in its own panel, at PANEL.
+        items = [(*item[:2], {**item[2], "panel": panel}) if len(item) > 2 and item[2].get("panel") else item
+                 for item in items]
+        notes.append(H.note(x0 + x, y0 + y, w, h, title, items, tint=tint))
     app = H.start_app(notes, theme="light", language=args.language)
     from desktopnote.motion import grab_screen
     themes = ["light", "dark"]
@@ -111,6 +133,9 @@ def main() -> int:
         wall.theme = themes[i]
         wall.update()
         app.set_theme_mode(themes[i])
+        for win in app.windows.values():
+            for item_panel in win.panels.values():
+                item_panel.set_editing(True)  # Shows the format bar.
         H.after(1200, lambda: shoot(i))
 
     def shoot(i: int):

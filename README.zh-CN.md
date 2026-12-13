@@ -14,7 +14,7 @@ DesktopNote 是一款轻量的 Windows 桌面便笺应用。毛玻璃效果的�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" width="860" alt="桌面上的 DesktopNote 便笺">
+  <img src="docs/screenshot-light.png" width="860" alt="DesktopNote 便笺：待办、提醒、Markdown、代码，以及在独立面板中打开的条目">
 </picture>
 
 ## 功能
