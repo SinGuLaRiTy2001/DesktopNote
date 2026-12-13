@@ -108,6 +108,42 @@ class ItemPanelTest(unittest.TestCase):
         corner = image.pixelColor(2, image.height() - 2)
         self.assertEqual(corner.alpha(), 0, "nothing painted behind the text")
 
+    def test_an_end_mark_sits_under_the_item(self):
+        panel = self.tear()
+        QTest.qWait(50)
+        row = panel.rows[0]
+        self.assertEqual(panel.end_mark.geometry().top(), row.geometry().bottom() + 1)
+
+    def test_typing_on_the_last_line_keeps_the_end_in_view(self):
+        panel = self.tear(index=2)
+        panel.resize(panel.width(), 160)
+        panel.activateWindow()
+        panel.set_editing(True)
+        row = panel.rows[0]
+        row.focus_editor()
+        QTest.qWait(50)
+        bar = panel.scroll.verticalScrollBar()
+        for _ in range(12):
+            QTest.keyClick(row.editor, Qt.Key_Return)
+            QTest.qWait(panel.scroll_indicator.SCROLL_MS + 60)
+        self.assertGreater(bar.maximum(), 0)
+        self.assertEqual(bar.value(), bar.maximum(), "the end mark shows under the new line")
+
+    def test_undo_past_an_empty_item_keeps_the_same_item(self):
+        panel = self.tear(index=2)
+        item = panel.item
+        panel.set_editing(True)
+        editor = panel.rows[0].editor
+        editor.setPlainText("")
+        panel._record_step()
+        editor.setPlainText("New")
+        panel._record_step()
+        panel.undo()
+        panel.undo()
+        self.assertIs(panel.rows[0].item, item)
+        self.assertEqual(self.note.items[2].text, "C")
+        self.assertEqual(self.win.rows[2].item.text, "C")
+
     def test_the_panel_keeps_its_one_item(self):
         panel = self.tear()
         panel.set_editing(True)

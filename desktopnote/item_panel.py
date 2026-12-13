@@ -1,17 +1,21 @@
 """An item of a note, open in a glass panel of its own."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QTextEdit, QToolButton, QWidget
+import math
+from dataclasses import replace
+
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QTextEdit, QToolButton, QVBoxLayout, QWidget
 
 from . import icons, md_edit, motion
 from .controls import bar_button
-from .history import State
+from .history import ItemState, State
 from .i18n import tr
 from .items import ItemRow
 from .models import Item, Note
 from .note_window import MIN_SIZE, NoteWindow
-from .theme import BAR_CONTROL
+from .theme import BAR_CONTROL, Theme
 
 # The formatting buttons: icon, tooltip key and command. Lists are for text items only.
 FORMATS = (
@@ -21,6 +25,33 @@ FORMATS = (
     ("list", "format.list", lambda edit: md_edit.toggle_prefix(edit, "bullet")),
     ("link", "format.link", md_edit.insert_link),
 )
+
+
+class _EndMark(QWidget):
+    """A short grey hairline under the item, marking where its text ends.
+
+    Attributes:
+        theme: The theme it takes its colour from: the drag pill's, fainter.
+    """
+
+    WIDTH, THICKNESS, ABOVE, BELOW = 32, 0.6, 12, 6  # The hairline, and the room above and below it.
+    STRENGTH = 0.8  # Of the drag pill's opacity at rest.
+
+    def __init__(self, theme: Theme, parent: QWidget):
+        super().__init__(parent)
+        self.theme = theme
+        self.setFixedHeight(math.ceil(self.ABOVE + self.THICKNESS + self.BELOW))
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        color = QColor(self.theme.pill_shade)
+        color.setAlphaF(self.theme.pill_alpha[0] * self.STRENGTH)
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        radius = self.THICKNESS / 2
+        p.drawRoundedRect(QRectF((self.width() - self.WIDTH) / 2, self.ABOVE, self.WIDTH, self.THICKNESS),
+                          radius, radius)
 
 
 class ItemPanel(NoteWindow):
@@ -51,6 +82,13 @@ class ItemPanel(NoteWindow):
         self.notes_source = lambda: self.owner.notes_source()
 
     # --- UI ------------------------------------------------------------------
+    def _build_content(self, root: QVBoxLayout) -> None:
+        """Builds the note's content, with a mark under the item where its text ends."""
+        super()._build_content(root)
+        self.end_mark = _EndMark(self.theme, self.content)
+        self.content_lay.insertWidget(self.content_lay.count() - 1, self.end_mark)  # Before the stretch.
+        self.scroll.verticalScrollBar().rangeChanged.connect(self._follow_end)
+
     def _build_toolbar(self) -> QWidget:
         """Builds the note's toolbar with Edit and Merge Back as its only buttons."""
         bar = super()._build_toolbar()
@@ -92,6 +130,8 @@ class ItemPanel(NoteWindow):
 
     def apply_theme(self, theme) -> None:
         super().apply_theme(theme)
+        self.end_mark.theme = theme
+        self.end_mark.update()
         self.btn_merge.setIcon(icons.icon("panel_merge", theme.secondary))
         for button, icon, _key in self._formats:
             button.setIcon(icons.icon(icon, theme.secondary))
@@ -110,7 +150,22 @@ class ItemPanel(NoteWindow):
     def _add_row(self, item: Item, index: int | None = None) -> ItemRow:
         row = super()._add_row(item, index)
         row.highlight = row.liftable = row.deletable = False  # Alone in the panel, it needs no box.
+        self.content_lay.removeWidget(self.end_mark)
+        self.content_lay.insertWidget(self.content_lay.count() - 1, self.end_mark)  # Under the row.
         return row
+
+    def _follow_end(self, _minimum: int, maximum: int) -> None:
+        """Keeps the end in view while the last line is typed in: the end mark shows under it."""
+        editor = self.focusWidget()
+        if (self.editing and self.rows and editor is self.rows[0].editor
+                and editor.textCursor().block() == editor.document().lastBlock()):
+            self.scroll_indicator.scroll_to(maximum)
+
+    def _go_to_state(self, state: State | None) -> None:
+        """Shows the item as in state; a state without it (its text was empty) empties it."""
+        if state is not None and not state.items:
+            state = replace(state, items=(replace(ItemState.of(self.item), text=""),))
+        super()._go_to_state(state)
 
     def _format(self, command) -> None:
         """Runs a formatting command on the item's text, at the end of it if it has no focus."""
