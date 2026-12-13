@@ -727,7 +727,7 @@ class ItemRow(QWidget):
     HINT_LIFT = 0.6  # Lift level the hold builds up to; reaching 1 means the row moves.
     RISE_MS, SETTLE_MS = 220, 260  # Lifting for a drag, and settling back after the drop.
     SHADOW_BLUR, SHADOW_DY = 14, 2  # The shadow's softness and offset; its strength grows as the row rises.
-    SHADOW_ALPHA = {False: 0.10, True: 0.26}  # By theme.dark: light glass needs a fainter one.
+    SHADOW_ALPHA = {False: 0.07, True: 0.17}  # By theme.dark: light glass needs a fainter one.
     DEL_ICON = 15  # The ×'s icon size.
     RADIUS = CONTROL_RADIUS
     HOVER_STRENGTH = 0.6  # Fraction of theme.hover: softer than a button, whose hover stacks on top.
