@@ -408,7 +408,7 @@ def menu_qss(t: Theme) -> str:
     QMenu::item:selected {{ background: transparent; color: {t.text}; }}
     QMenu::item:disabled {{ color: {t.tertiary}; }}
     QMenu::icon {{ padding-left: 21px; }}  /* icons' left edge on x = 14, like the controls (measured) */
-    QMenu::separator {{ height: 1px; background: {t.separator}; margin: 0; }}  /* highlights meet it directly */
+    QMenu::separator {{ height: 1px; background: transparent; margin: 0; }}  /* GlassMenu paints it */
     QMenu::indicator {{ width: 0; }}
     """
 

@@ -26,6 +26,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   an arrow instead of a hand when the pointer came from above.
 - After you delete an item, "Deleted" is as heavy as "Undo" and "Done", so in Chinese it no
   longer looks smaller.
+- At 125 % display scaling, some menu separators looked thicker than others and ran over the
+  menu's border; they are now all alike, as in the tray menu.
 
 ## [1.0.0] - 2026-12-12
 

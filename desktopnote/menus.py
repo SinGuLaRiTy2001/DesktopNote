@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QWidget, QWidgetAction
 
 from . import motion
 from .compat import override
-from .theme import MENU_RADIUS, Theme, css_color, menu_qss
+from .theme import MENU_RADIUS, WINDOW_BORDER, Theme, css_color, menu_qss
 
 
 class GlassMenu(QMenu):
@@ -139,8 +139,23 @@ class GlassMenu(QMenu):
         path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.RADIUS, self.RADIUS)
         return path
 
+    def _paint_separators(self, p: QPainter) -> None:
+        """Paints each separator as a line of whole device pixels, from border to border."""
+        # At 125 % a 1 px line lands on one or two device rows depending on its position, so
+        # separators in one menu could differ in thickness. Snapped, they all look the same.
+        dpr = self.devicePixelRatioF()
+        thickness = max(1, round(dpr)) / dpr
+        color = css_color(self.theme.separator)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, False)
+        for action in self.actions():
+            if action.isSeparator() and action.isVisible():
+                top = round(self.actionGeometry(action).top() * dpr) / dpr
+                p.fillRect(QRectF(WINDOW_BORDER, top, self.width() - 2 * WINDOW_BORDER, thickness), color)
+        p.restore()
+
     def paintEvent(self, e):
-        """Paints the panel and row highlight under Qt's rows, then the switches over them."""
+        """Paints the panel, row highlight and separators under Qt's rows, then the switches over them."""
         theme = self.theme
         if theme is not None:  # Panel and row highlight first; Qt then draws icons and text on top.
             p = QPainter(self)
@@ -154,6 +169,7 @@ class GlassMenu(QMenu):
             p.setClipping(False)
             p.setPen(QPen(css_color(theme.separator), 1))
             p.drawPath(panel)
+            self._paint_separators(p)
             p.end()
         super().paintEvent(e)
         if theme is None or not self._switch_level:
