@@ -49,8 +49,8 @@ class _BounceView(QWidget):
 
     Widgets only move by whole logical pixels, which at fractional display scaling are not whole
     device pixels: text and icons then round differently and drift against each other. The
-    content is drawn here as a whole at the exact offset instead, onto the same surface as
-    usual, so at rest it matches the live content pixel for pixel.
+    content is drawn here as a whole, at offsets of whole device pixels, onto the same surface
+    as usual, so at rest it matches the live content pixel for pixel.
 
     Attributes:
         y: Where the content's top is drawn, in px from the viewport's top.
@@ -81,6 +81,10 @@ class OverlayScrollBar(QWidget):
     the content and the handle to their new position; dragging the handle follows the pointer.
     Scrolling on past the top or the end bounces the content, unless Windows' animation effects
     are off.
+
+    The scroll position only takes values that are whole device pixels (multiples of 4 px at
+    125 % scaling), and the content is made just tall enough for its end to be one, so the rows
+    keep their pixels against each other while they scroll (see snap_step()).
 
     Attributes:
         area: The scroll area this indicator belongs to.
@@ -138,11 +142,45 @@ class OverlayScrollBar(QWidget):
         self._hold.timeout.connect(self._fade_out)
         self.setCursor(Qt.ArrowCursor)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)  # Until it is shown.
+        self._last_value = self.bar.value()
+        self._end_margin: int | None = None  # The content layout's own bottom margin.
         self.bar.valueChanged.connect(self._scrolled)
         self.bar.rangeChanged.connect(lambda *_: self._place())
         area.installEventFilter(self)
         area.viewport().installEventFilter(self)
+        if area.widget() is not None:
+            # Its layout changing sets the aligned height; while it bounces, it is kept out of view.
+            area.widget().installEventFilter(self)
         self._place()
+
+    # --- Whole device pixels -------------------------------------------------
+    def snap_step(self) -> int:
+        """Returns the smallest scroll step, in px, that is a whole number of device pixels.
+
+        Rows lie at whole logical pixels; scrolled by a fraction of a device pixel, each one
+        rounds to the screen's pixels on its own and the lines drift against each other.
+        """
+        dpr = self.area.devicePixelRatioF()
+        return next((n for n in range(1, 9) if abs(n * dpr - round(n * dpr)) < 1e-3), 1)
+
+    def _align_end(self) -> None:
+        """Makes the content's height leave a scroll range that ends on a whole device pixel.
+
+        The content's layout gets up to snap_step() - 1 px more bottom margin. A margin, unlike a
+        minimum height, can never leave the content shorter than its rows.
+        """
+        content = self.area.widget()
+        lay = content.layout() if content is not None else None
+        if lay is None:
+            return
+        margins = lay.contentsMargins()
+        if self._end_margin is None:
+            self._end_margin = margins.bottom()
+        natural = lay.sizeHint().height() - (margins.bottom() - self._end_margin)
+        overflow = natural - self.area.viewport().height()
+        extra = -overflow % self.snap_step() if overflow > 0 else 0
+        if margins.bottom() != self._end_margin + extra:
+            lay.setContentsMargins(margins.left(), margins.top(), margins.right(), self._end_margin + extra)
 
     # --- Visibility ----------------------------------------------------------
     def _to(self, name: str, target: float, duration: int) -> None:
@@ -178,8 +216,18 @@ class OverlayScrollBar(QWidget):
     def _scrolled(self, _value: int) -> None:
         """Flashes the indicator on a scroll, but not on value changes caused by a resize.
 
-        A value set by anything but the glide (dragging, keyboard focus) stops the glide.
+        A value set by anything but the glide (dragging, keyboard focus) stops the glide. A value
+        between whole device pixels moves on to the next one in the direction of travel.
         """
+        step = self.snap_step()
+        value = self.bar.value()
+        if step > 1 and value % step and value != self.bar.maximum():
+            # A glide snaps towards its target: its values can trail the last snapped one.
+            up = self._glide.target[1] < value if self._gliding_value else value < self._last_value
+            snapped = value - value % step + (0 if up else step)
+            self.bar.setValue(min(max(0, snapped), self.bar.maximum()))  # Re-enters with the snapped value.
+            return
+        self._last_value = value
         if not self._gliding_value:
             self._glide.stop()
         if self._bounce or self._view is not None:
@@ -270,7 +318,7 @@ class OverlayScrollBar(QWidget):
         self._release.start()
         if not self.bouncing():
             self._view = _BounceView(self.area.viewport(), self.area.widget(), -float(self.bar.value()))
-            self.area.widget().installEventFilter(self)  # Keeps the live content out of view.
+            self._shift_content()  # The live content moves out of view at once.
             self._bounce_clock.start()
             self._bounce_timer.start()
 
@@ -293,7 +341,6 @@ class OverlayScrollBar(QWidget):
         # The shift gives way more and more as it nears BOUNCE_PX, like a rubber band.
         self._bounce = self.BOUNCE_PX * math.tanh(self._stretch / self.BOUNCE_PX)
         if not self.bouncing() and self._view is not None:
-            self.area.widget().removeEventFilter(self)
             self._view.deleteLater()
             self._view = None
         self._shift_content()
@@ -311,7 +358,8 @@ class OverlayScrollBar(QWidget):
             content.move(content.x(), -self.bar.value() + round(self._bounce))
             return
         content.move(content.x(), self.PARKED_Y)
-        self._view.y = -self.bar.value() + self._bounce
+        dpr = self.area.devicePixelRatioF()
+        self._view.y = round((-self.bar.value() + self._bounce) * dpr) / dpr  # Whole device pixels.
         self._view.update()
 
     def _glide_step(self, _x: int, y: int) -> None:
@@ -340,9 +388,12 @@ class OverlayScrollBar(QWidget):
         if kind == QEvent.Move and self._view is not None and obj is self.area.widget():
             if obj.y() != self.PARKED_Y:
                 obj.move(obj.x(), self.PARKED_Y)
+        elif kind == QEvent.LayoutRequest and obj is self.area.widget():
+            QTimer.singleShot(0, self._align_end)  # Once the layout has its new size hint.
         elif kind == QEvent.Resize and obj is self.area:
             self._resized.restart()
             self._place()
+            QTimer.singleShot(0, self._align_end)  # Once the viewport has its new size.
         elif kind == QEvent.Wheel:
             self._wheel(ev)
             return True  # The area's own wheel handling would jump.

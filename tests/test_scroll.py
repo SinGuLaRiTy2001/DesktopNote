@@ -5,6 +5,7 @@ Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 import os
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -134,13 +135,15 @@ class SmoothScrollTest(unittest.TestCase):
         self.assertEqual(shifts[-1], 0, "and settles back")
 
     def test_the_bounce_moves_one_image_smoothly(self):
-        _wheel(self.win.scroll.viewport(), 2)
-        QTest.qWait(40)
-        self.assertLess(self.win.content.y(), -10_000, "the live rows wait out of view")
-        QApplication.sendEvent(self.win.scroll, QEvent(QEvent.LayoutRequest))  # The area re-places its content.
-        self.assertLess(self.win.content.y(), -10_000, "and are not drawn under the bouncing view")
-        shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS + 100)
+        with unittest.mock.patch.object(type(self.win.scroll), "devicePixelRatioF", lambda _s: 1.25):
+            _wheel(self.win.scroll.viewport(), 2)
+            QTest.qWait(40)
+            self.assertLess(self.win.content.y(), -10_000, "the live rows wait out of view")
+            QApplication.sendEvent(self.win.scroll, QEvent(QEvent.LayoutRequest))  # The area re-places its content.
+            self.assertLess(self.win.content.y(), -10_000, "and are not drawn under the bouncing view")
+            shifts = self.content_shifts(OverlayScrollBar.BOUNCE_MS + 100)
         self.assertTrue(any(shift != round(shift) for shift in shifts), "the image moves by fractions of a pixel")
+        self.assertTrue(all(abs(s * 1.25 - round(s * 1.25)) < 1e-6 for s in shifts), "by whole device pixels")
         self.assertEqual(self.win.content.y(), -self.bar.value(), "the live rows are back in place")
 
     def test_scrolling_past_the_end_bounces_up(self):
@@ -201,6 +204,67 @@ class SmoothScrollTest(unittest.TestCase):
         bottom = row.editor.viewport().mapTo(self.win.scroll.viewport(), caret.bottomLeft()).y()
         self.assertLessEqual(bottom, self.win.scroll.viewport().height())
         self.assertGreaterEqual(bottom - caret.height(), 0)
+
+
+class DevicePixelScrollTest(unittest.TestCase):
+    """At fractional scaling the content only rests on whole device pixels."""
+
+    def setUp(self):
+        self._dpr = OverlayScrollBar.snap_step
+        OverlayScrollBar.snap_step = lambda _self: 4  # As at 125 % scaling.
+        items = [Item(type="todo", text=f"Item {i}") for i in range(30)]
+        self.win = NoteWindow(Note(w=260, h=261, items=items), LIGHT, 60, 1.0)
+        self.win.show()
+        QTest.qWait(50)
+        self.bar = self.win.scroll.verticalScrollBar()
+
+    def tearDown(self):
+        OverlayScrollBar.snap_step = self._dpr
+        self.win.close()
+        self.win.deleteLater()
+
+    def test_a_value_between_device_pixels_moves_on_in_its_direction(self):
+        self.bar.setValue(1)
+        self.assertEqual(self.bar.value(), 4)
+        self.bar.setValue(6)
+        self.assertEqual(self.bar.value(), 8)
+        self.bar.setValue(7)
+        self.assertEqual(self.bar.value(), 4, "scrolling back up rests on the step above")
+        self.assertEqual(self.win.scroll.widget().y(), -4)
+
+    def test_a_glide_moves_one_way_only(self):
+        self.bar.setValue(88)
+        seen = []
+        self.bar.valueChanged.connect(seen.append)
+        self.win.scroll_indicator.scroll_to(108)
+        QTest.qWait(self.win.scroll_indicator.SCROLL_MS + 100)
+        settled = [v for v in seen if v % 4 == 0]
+        self.assertEqual(settled, sorted(settled), "no shaking back and forth")
+        self.assertEqual(self.bar.value(), 108)
+
+    def test_the_scroll_range_ends_on_a_device_pixel(self):
+        QTest.qWait(20)
+        self.assertEqual(self.bar.maximum() % 4, 0)
+        self.win.add_item("todo")
+        QTest.qWait(motion.ITEM_IN_MS + 100)  # The new row has grown to its full height.
+        self.assertEqual(self.bar.maximum() % 4, 0, "still after the content grows")
+        self.assertEqual(self.win.content.minimumHeight(), 0, "a margin, not a minimum height that could go stale")
+        self.assertGreaterEqual(self.win.content.height(), self.win.content_lay.minimumSize().height())
+
+    def test_the_range_stays_aligned_after_a_bounce(self):
+        _wheel(self.win.scroll.viewport(), 2)
+        QTest.qWait(OverlayScrollBar.BOUNCE_HOLD_MS + OverlayScrollBar.BOUNCE_MS + 200)
+        self.assertFalse(self.win.scroll_indicator.bouncing())
+        for _ in range(3):
+            self.win.add_item("text")
+            QTest.qWait(motion.ITEM_IN_MS + 100)
+            self.assertEqual(self.bar.maximum() % 4, 0)
+
+    def test_snap_step_follows_the_scaling(self):
+        sb = self.win.scroll_indicator
+        for dpr, step in ((1.0, 1), (1.25, 4), (1.5, 2), (1.75, 4), (2.0, 1)):
+            with unittest.mock.patch.object(type(self.win.scroll), "devicePixelRatioF", lambda _s, d=dpr: d):
+                self.assertEqual(self._dpr(sb), step, dpr)
 
 
 if __name__ == "__main__":
