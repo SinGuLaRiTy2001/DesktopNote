@@ -169,10 +169,10 @@ class AutoTextEdit(QTextEdit):
         super().focusOutEvent(e)
         self._reveal_marks()
 
-    def set_markdown_colors(self, mark: QColor, quote: QColor) -> None:
-        """Sets the colour of Markdown marks and of quoted text."""
+    def set_markdown_colors(self, mark: QColor, quote: QColor, dark: bool = False) -> None:
+        """Sets the colour of Markdown marks and of quoted text, and whether code takes dark colours."""
         if self._markdown is not None:
-            self._markdown.set_colors(mark, quote)
+            self._markdown.set_colors(mark, quote, dark)
 
     def link_at(self, pos: QPoint) -> str | None:
         """Returns the web address of the link under viewport position ``pos``, or None."""
@@ -954,7 +954,7 @@ class ItemRow(QWidget):
         self.theme = theme
         self.del_btn.theme = theme
         self.del_btn.update()
-        self.editor.set_markdown_colors(css_color(theme.secondary), css_color(theme.secondary))
+        self.editor.set_markdown_colors(css_color(theme.secondary), css_color(theme.secondary), theme.dark)
         self.refresh()
 
     def set_editing(self, editing: bool) -> None:

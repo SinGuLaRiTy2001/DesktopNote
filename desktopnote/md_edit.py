@@ -6,12 +6,14 @@ import re
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import QTextEdit
 
-from . import markdown
-from .theme import CODE_FAMILIES
+from . import code_highlight, markdown
+from .theme import CODE_COLORS, CODE_FAMILIES
 
 HEADING_SCALE = {"h1": 1.35, "h2": 1.18, "h3": 1.0}  # Heading sizes over the body text; all are bold.
 CODE_SCALE = 0.94  # Monospace looks larger than the body font at the same size.
-IN_FENCE = 1  # Block state of a line that opens or continues fenced code.
+# Block state of a line that opens or continues fenced code: IN_FENCE + the language id times
+# code_highlight.STATES + the code's own state. 0 is outside fenced code.
+IN_FENCE = 1
 HIDDEN_PT = 0.1  # Hidden marks: this small, they take no width and leave the line height as it is.
 ITALIC_ROOM = 0.18  # Space after an italic run, in widths of an "n", so its slant clears what follows.
 
@@ -33,11 +35,18 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.revealed = False
         self._mark = QColor()
         self._quote = QColor()
+        self._dark = False
         self._formats: dict[frozenset, QTextCharFormat] = {}
 
-    def set_colors(self, mark: QColor, quote: QColor) -> None:
-        """Sets the colour of the marks and of quoted text, and restyles the text."""
-        self._mark, self._quote = QColor(mark), QColor(quote)
+    def set_colors(self, mark: QColor, quote: QColor, dark: bool = False) -> None:
+        """Sets the colours of marks, quoted text and code, and restyles the text.
+
+        Args:
+            mark: The colour of revealed marks and list markers.
+            quote: The colour of quoted text.
+            dark: Whether code takes the dark theme's colours.
+        """
+        self._mark, self._quote, self._dark = QColor(mark), QColor(quote), dark
         self.restyle()
 
     def set_revealed(self, revealed: bool) -> None:
@@ -52,12 +61,20 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.rehighlight()
 
     def highlightBlock(self, text: str) -> None:
-        in_fence = self.previousBlockState() == IN_FENCE
-        spans, after = markdown.line_spans(text, self.full, in_fence)
-        self.setCurrentBlockState(IN_FENCE if after else 0)
+        before = max(0, self.previousBlockState())
+        spans, after = markdown.line_spans(text, self.full, bool(before))
+        lang, code_state = divmod(before - IN_FENCE, code_highlight.STATES) if before else (0, 0)
+        roles: list[set[str]] = [set() for _ in text]
+        if before and after:  # A line of code.
+            found, code_state = code_highlight.tokens(text, lang, code_state)
+            for start, end, kind in found:
+                for i in range(start, end):
+                    roles[i].add("code:" + kind)
+        elif after:  # An opening fence names the language.
+            lang, code_state = code_highlight.language_id(text.lstrip()[len(markdown.FENCE):]), 0
+        self.setCurrentBlockState(IN_FENCE + lang * code_highlight.STATES + code_state if after else 0)
         if not spans:
             return
-        roles: list[set[str]] = [set() for _ in text]
         for span in spans:
             for i in range(span.start, span.end):
                 roles[i].add(span.role)
@@ -98,6 +115,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             fmt.setFontPointSize(base * CODE_SCALE)
         if "quote" in roles:
             fmt.setForeground(self._quote)
+        token = next((r[len("code:"):] for r in roles if r.startswith("code:")), None)
+        if token:
+            fmt.setForeground(QColor(CODE_COLORS[self._dark][token]))
         if "bullet" in roles or ("mark" in roles and self.revealed):
             fmt.setForeground(self._mark)
         elif "mark" in roles:

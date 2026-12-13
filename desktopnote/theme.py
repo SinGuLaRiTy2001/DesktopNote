@@ -68,6 +68,14 @@ def tag_color(tint: str) -> str | None:
 
 FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI"]  # System fonts, by name only.
 CODE_FAMILIES = ["Cascadia Mono", "Consolas", "Microsoft YaHei UI"]  # Markdown code, the same way.
+# Fenced code colours by token kind (code_highlight), by Theme.dark: GitHub's high-contrast hues,
+# a step stronger where needed to stay legible on the glass.
+CODE_COLORS = {
+    False: {"comment": "#4f565e", "string": "#0a3069", "number": "#0550ae", "keyword": "#a0111f",
+            "constant": "#0550ae", "type": "#8a3500", "function": "#622cbc"},
+    True: {"comment": "#b8c0ca", "string": "#a5d6ff", "number": "#91cbff", "keyword": "#ffaba8",
+           "constant": "#91cbff", "type": "#ffb757", "function": "#dbb7ff"},
+}
 
 # --- Corner radii ------------------------------------------------------------
 

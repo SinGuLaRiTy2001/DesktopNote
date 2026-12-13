@@ -14,10 +14,10 @@ from PySide6.QtGui import QFont, QTextCharFormat  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTextEdit  # noqa: E402
 
-from desktopnote import markdown, md_edit  # noqa: E402
+from desktopnote import code_highlight, markdown, md_edit  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
-from desktopnote.theme import LIGHT  # noqa: E402
+from desktopnote.theme import CODE_COLORS, DARK, LIGHT  # noqa: E402
 
 _app = QApplication.instance() or QApplication(sys.argv)
 _app.setQuitOnLastWindowClosed(False)
@@ -86,6 +86,43 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(markdown.list_prefix("  - x"), "  - ")
         self.assertEqual(markdown.list_prefix("9) y"), "10) ")
         self.assertIsNone(markdown.list_prefix("plain"))
+
+
+class CodeTest(unittest.TestCase):
+    """Fenced code is coloured by a light tokenizer for the language named after the fence."""
+
+    def kinds(self, lines, lang):
+        state, out = code_highlight.PLAIN, []
+        lang = code_highlight.language_id(lang)
+        for line in lines:
+            found, state = code_highlight.tokens(line, lang, state)
+            out.append([(line[a:b], kind) for a, b, kind in found])
+        return out
+
+    def test_python(self):
+        lines = ['def add(a: int) -> None:', '    """Adds,', '    twice."""', '    return f(a, 1.5)  # sum']
+        self.assertEqual(self.kinds(lines, "py"), [
+            [("def", "keyword"), ("add", "function"), ("int", "type"), ("None", "constant")],
+            [('"""Adds,', "string")],
+            [('    twice."""', "string")],
+            [("return", "keyword"), ("f", "function"), ("1.5", "number"), ("# sum", "comment")],
+        ])
+
+    def test_block_comments_run_over_lines(self):
+        self.assertEqual(self.kinds(["let a = 'x'; /* one", "two */ true"], "ts"), [
+            [("let", "keyword"), ("'x'", "string"), ("/* one", "comment")],
+            [("two */", "comment"), ("true", "constant")],
+        ])
+
+    def test_json_keys_differ_from_values(self):
+        self.assertEqual(self.kinds(['{"a": "b", "n": 2}'], "json"),
+                         [[('"a"', "constant"), ('"b"', "string"), ('"n"', "constant"), ("2", "number")]])
+
+    def test_languages(self):
+        self.assertEqual(code_highlight.language_id("Java  extra"), code_highlight.language_id("c"))
+        for unknown in ("", "brainfork"):
+            self.assertEqual(code_highlight.language_id(unknown), 0)
+            self.assertEqual(code_highlight.tokens("if x: return 1", 0), ([], code_highlight.PLAIN))
 
 
 class CommandTest(unittest.TestCase):
@@ -213,6 +250,15 @@ class NoteMarkdownTest(unittest.TestCase):
         row.editor.setPlainText("*ab*")
         self.assertGreater(self.char_format(row, 2).fontLetterSpacing(), 0, "the last italic letter")
         self.assertEqual(self.char_format(row, 1).fontLetterSpacing(), 0)
+
+    def test_code_takes_the_theme_colours(self):
+        row = self.win.rows[0]
+        row.editor.setPlainText("```python\nreturn 1\n```\n```\nreturn 1\n```")
+        self.assertEqual(self.char_format(row, 10).foreground().color().name(), CODE_COLORS[False]["keyword"])
+        self.win.apply_theme(DARK)
+        self.assertEqual(self.char_format(row, 10).foreground().color().name(), CODE_COLORS[True]["keyword"])
+        self.assertEqual(self.char_format(row, 27).foreground().style(), Qt.NoBrush, "no language, no colour")
+        self.win.apply_theme(LIGHT)
 
     def test_heading_follows_the_text_size(self):
         row = self.win.rows[0]

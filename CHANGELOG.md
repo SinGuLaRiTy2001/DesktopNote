@@ -10,7 +10,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Markdown in items, shown styled; its marks show, faint, only in the item being edited. Text
   items take headings, lists, quotes and code blocks; every item takes bold, italic, strike, code
   and links. `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection, and `Enter`
-  continues a list. A click opens a link (`Ctrl`+click while editing).
+  continues a list. A click opens a link (`Ctrl`+click while editing). Code blocks are coloured
+  like GitHub's for the language named after the opening fence, such as ```` ```python ````.
 - Item panels: hold an item and drag it out of its note to open it in a panel of its own, with the
   note's look, scrolling, search and undo. While editing, buttons at the bottom format the text:
   bold, italic, strikethrough, bulleted list and link. The note shows a link to the panel in the

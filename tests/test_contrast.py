@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from desktopnote.items import ItemRow  # noqa: E402
 from desktopnote.theme import (  # noqa: E402
+    CODE_COLORS,
     DARK,
     GLOW_PILL_FACTOR,
     GLOW_TITLE_FACTOR,
@@ -116,6 +117,13 @@ class ContrastTest(unittest.TestCase):
                 ("selected text", t.text, [over(t.selection, bg) for bg in m["rows"]], TEXT),
                 ("found text", t.text, [over(t.match, bg) for bg in m["rows"]], TEXT),
             ])
+
+    def test_code_colours_are_legible(self):
+        for theme, mode in ((LIGHT, "light"), (DARK, "dark")):
+            for kind, color in CODE_COLORS[theme.dark].items():
+                for bg in MEASURED[mode]["rows"]:
+                    with self.subTest(mode=mode, kind=kind, bg=bg):
+                        self.assertGreaterEqual(contrast(color, bg), TEXT)
 
     def test_drag_pill_shows_on_any_glass(self):
         """Keeps the translucent drag pill visible, idle and held, over plain and tagged glass."""
