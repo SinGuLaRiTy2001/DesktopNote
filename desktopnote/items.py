@@ -233,6 +233,28 @@ class AutoTextEdit(QTextEdit):
             block = block.next()
         return segments
 
+    def code_blocks(self) -> list[tuple[float, float]]:
+        """Returns the top and bottom of each fenced code block, fences included, in editor pixels."""
+        doc = self.document()
+        layout = doc.documentLayout()
+        blocks: list[tuple[float, float]] = []
+        span: tuple[float, float] | None = None
+        inside = False  # Whether the line before opened or continued fenced code.
+        block = doc.begin()
+        while block.isValid():
+            state = max(0, block.userState())
+            if inside or state:
+                rect = layout.blockBoundingRect(block)
+                span = (rect.top() if span is None else span[0], rect.bottom())
+            elif span is not None:
+                blocks.append(span)
+                span = None
+            inside = bool(state)
+            block = block.next()
+        if span is not None:
+            blocks.append(span)
+        return blocks
+
     def paintEvent(self, e):
         super().paintEvent(e)
         if self._struck <= 0.0:
@@ -826,6 +848,7 @@ class ItemRow(QWidget):
     DEL_ICON = 15  # The ×'s icon size.
     LINK_ICON = 16  # The panel icon of a link; even, so it sits on whole pixels in the ×'s place.
     RADIUS = CONTROL_RADIUS
+    CODE_OUT = PAD_X - 1  # A code box reaches this far past the editor: 1 px inside the highlight.
     HOVER_STRENGTH = 0.6  # Fraction of theme.hover: softer than a button, whose hover stacks on top.
 
     changed = Signal()
@@ -894,6 +917,9 @@ class ItemRow(QWidget):
         col.setSpacing(0)
         self.editor = AutoTextEdit(item.text, "", submit_on_enter=item.type != "text", parent=self)
         self.editor.enable_markdown(full=item.type == "text")
+        # The row paints the code blocks' boxes behind the editor.
+        self.editor.document().contentsChanged.connect(self.update)
+        self.editor.document().documentLayout().documentSizeChanged.connect(self.update)
         self.editor.textEdited.connect(self._on_text)
         self.editor.returnPressed.connect(lambda: self.newItemAfter.emit(self))
         self.editor.insertPressed.connect(lambda: self.insertBelow.emit(self))
@@ -1387,9 +1413,11 @@ class ItemRow(QWidget):
     def paintEvent(self, _):
         """Paints the hover highlight, or the frosted pane while the row is held or dragged.
 
-        A link gets the panel icon in the delete button's place.
+        Fenced code gets a shaded box behind it. A link gets the panel icon in the delete
+        button's place.
         """
-        if self._hover <= 0.0 and self._lift <= 0.0 and not self.linked:
+        code = [] if self.linked else self.editor.code_blocks()
+        if self._hover <= 0.0 and self._lift <= 0.0 and not self.linked and not code:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -1416,6 +1444,13 @@ class ItemRow(QWidget):
             color.setAlphaF(color.alphaF() * strength)
             p.setBrush(color)
             p.drawRoundedRect(rect, self.RADIUS, self.RADIUS)
+        if code:
+            p.setBrush(css_color(self.theme.code_fill))
+            box = QRectF(self.editor.geometry()).adjusted(-self.CODE_OUT, 0, self.CODE_OUT, 0)
+            radius = self.RADIUS - (self.PAD_X - self.CODE_OUT)  # Concentric with the highlight.
+            for top, bottom in code:
+                y = self.editor.y()
+                p.drawRoundedRect(QRectF(box.left(), y + top, box.width(), bottom - top), radius, radius)
         if self.linked:
             size = self.LINK_ICON
             centre = QRectF(self.del_btn.geometry()).center()

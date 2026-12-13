@@ -15,6 +15,7 @@ CODE_SCALE = 0.94  # Monospace looks larger than the body font at the same size.
 # code_highlight.STATES + the code's own state. 0 is outside fenced code.
 IN_FENCE = 1
 HIDDEN_PT = 0.1  # Hidden marks: this small, they take no width and leave the line height as it is.
+FENCE_ROOM = 0.4  # Hidden fence lines keep this share of the body size: room above and below code.
 ITALIC_ROOM = 0.18  # Space after an italic run, in widths of an "n", so its slant clears what follows.
 
 
@@ -72,6 +73,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     roles[i].add("code:" + kind)
         elif after:  # An opening fence names the language.
             lang, code_state = code_highlight.language_id(text.lstrip()[len(markdown.FENCE):]), 0
+        if self.full and text.lstrip().startswith(markdown.FENCE):
+            for role in roles:
+                role.add("fence line")
         self.setCurrentBlockState(IN_FENCE + lang * code_highlight.STATES + code_state if after else 0)
         if not spans:
             return
@@ -120,6 +124,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             fmt.setForeground(QColor(CODE_COLORS[self._dark][token]))
         if "bullet" in roles or ("mark" in roles and self.revealed):
             fmt.setForeground(self._mark)
+        elif "fence line" in roles:
+            fmt.setFontPointSize(base * FENCE_ROOM)
+            fmt.setForeground(QColor(0, 0, 0, 0))
         elif "mark" in roles:
             fmt.setFontPointSize(HIDDEN_PT)
             fmt.setFontLetterSpacing(0)

@@ -69,10 +69,10 @@ def tag_color(tint: str) -> str | None:
 FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI"]  # System fonts, by name only.
 CODE_FAMILIES = ["Cascadia Mono", "Consolas", "Microsoft YaHei UI"]  # Markdown code, the same way.
 # Fenced code colours by token kind (code_highlight), by Theme.dark: GitHub's high-contrast hues,
-# a step stronger where needed to stay legible on the glass.
+# a step stronger where needed to stay legible on the code box over the glass.
 CODE_COLORS = {
-    False: {"comment": "#4f565e", "string": "#0a3069", "number": "#0550ae", "keyword": "#a0111f",
-            "constant": "#0550ae", "type": "#8a3500", "function": "#622cbc"},
+    False: {"comment": "#434950", "string": "#0a3069", "number": "#044698", "keyword": "#94101d",
+            "constant": "#044698", "type": "#803100", "function": "#5a29ae"},
     True: {"comment": "#b8c0ca", "string": "#a5d6ff", "number": "#91cbff", "keyword": "#ffaba8",
            "constant": "#91cbff", "type": "#ffb757", "function": "#dbb7ff"},
 }
@@ -131,6 +131,7 @@ class Theme:
             the top edge, so any tag colour reads equally strong.
         menu_bg: Panel colour of menus, popups and tooltips.
         menu_hover: Menu row highlight (grey, eased in and out).
+        code_fill: Shade over the glass behind a fenced code block.
         well: Shade over the glass of the area listing matches in all notes.
         well_header: Deeper shade of a note's name row in that area, over the well.
         well_hover: Highlight of the current match in that area, over the well.
@@ -148,6 +149,7 @@ class Theme:
     accent: str
     selection: str
     match: str
+    code_fill: str
     orange: str
     red: str
     hover: str
@@ -205,6 +207,7 @@ LIGHT = Theme(
     accent="#0054B0",
     selection="rgba(0,0,0,0.16)",
     match="rgba(0,0,0,0.07)",
+    code_fill="rgba(0,0,0,0.07)",
     orange="#923D00",
     red="#B10900",
     hover="rgba(0,0,0,0.06)",
@@ -241,6 +244,7 @@ DARK = Theme(
     accent="#85C2FF",
     selection="rgba(255,255,255,0.16)",
     match="rgba(255,255,255,0.08)",
+    code_fill="rgba(0,0,0,0.22)",
     orange="#FFAD2F",
     red="#FFA59D",
     hover="rgba(255,255,255,0.08)",

@@ -260,6 +260,25 @@ class NoteMarkdownTest(unittest.TestCase):
         self.assertEqual(self.char_format(row, 27).foreground().style(), Qt.NoBrush, "no language, no colour")
         self.win.apply_theme(LIGHT)
 
+    def test_code_blocks_span_their_fences(self):
+        row = self.win.rows[0]
+        row.editor.setPlainText("Intro\n```\nreturn 1\n```\nOutro\n```\nopen")
+        layout = row.editor.document().documentLayout()
+        block = row.editor.document().findBlockByNumber
+        rect = lambda n: layout.blockBoundingRect(block(n))  # noqa: E731
+        expected = [(rect(1).top(), rect(3).bottom()), (rect(5).top(), rect(6).bottom())]
+        self.assertEqual(row.editor.code_blocks(), expected, "the second fence is still open at the end")
+        row.editor.setPlainText("No code")
+        self.assertEqual(row.editor.code_blocks(), [])
+
+    def test_hidden_fences_keep_room_around_code(self):
+        row = self.win.rows[0]
+        row.editor.setPlainText("```\nreturn 1\n```")
+        fence = self.char_format(row, 1)
+        base = row.editor.document().defaultFont().pointSizeF()
+        self.assertAlmostEqual(fence.fontPointSize(), base * md_edit.FENCE_ROOM, places=2)
+        self.assertEqual(fence.foreground().color().alpha(), 0)
+
     def test_heading_follows_the_text_size(self):
         row = self.win.rows[0]
         before = self.char_format(row, 3).fontPointSize()

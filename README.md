@@ -137,7 +137,7 @@ and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item be
 
 **Markdown.** Items take Markdown and show it styled; the marks show only in the item you edit:
 `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` and `[links](https://...)`; text items also take
-`#` headings, `-` and `1.` lists, `>` quotes and ```` ``` ```` code blocks, coloured when the fence
+`#` headings, `-` and `1.` lists, `>` quotes and ```` ``` ```` code blocks, shaded and coloured when the fence
 names the language (```` ```python ````, `js`, `c`, `java`, `go`, `rust`, `json`, `sql`, `bash` and
 more). `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection. Click a link to open
 it, or `Ctrl`+click while editing.

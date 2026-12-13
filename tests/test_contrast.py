@@ -119,9 +119,12 @@ class ContrastTest(unittest.TestCase):
             ])
 
     def test_code_colours_are_legible(self):
+        """Keeps every code colour readable on the code box over any measured glass, hovered or not."""
         for theme, mode in ((LIGHT, "light"), (DARK, "dark")):
+            row_hover = css(theme.hover, ItemRow.HOVER_STRENGTH)
+            glass = MEASURED[mode]["rows"] + [blend(*row_hover, bg) for bg in MEASURED[mode]["rows"]]
             for kind, color in CODE_COLORS[theme.dark].items():
-                for bg in MEASURED[mode]["rows"]:
+                for bg in [over(theme.code_fill, under) for under in glass]:
                     with self.subTest(mode=mode, kind=kind, bg=bg):
                         self.assertGreaterEqual(contrast(color, bg), TEXT)
 
