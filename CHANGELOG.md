@@ -13,7 +13,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Item panels: drag an item out of its note to open it in a panel of its own, with buttons that
   format the text while editing. The note keeps a link to the panel, and panels reopen after a
   restart.
-- A long item shows its first five lines in a note; click it to see the rest.
+- A long item shows its first ten lines in a note; click it to unfold the rest in place.
 
 ### Fixed
 

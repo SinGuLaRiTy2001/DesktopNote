@@ -59,7 +59,7 @@ from .models import Item
 from .theme import BODY_PT, CONTROL_RADIUS, DUE_PT, FIELD_RADIUS, LIFTED_ALPHA, TITLE_PT, Theme, css_color
 
 DOC_MARGIN = 2  # Px between an item editor's edge and its text.
-MAX_LINES = 5  # Lines an item shows in a note while it is not edited, unless expanded.
+MAX_LINES = 10  # Lines an item shows in a note while it is not edited, unless expanded.
 FADE_LINES = 1.2  # The cut-off text fades out over this many lines.
 
 
@@ -120,7 +120,7 @@ class AutoTextEdit(QTextEdit):
     Attributes:
         max_lines: Lines shown while read-only, unless expanded; 0 shows all (see set_max_lines).
         expanded: Whether the text shows in full despite max_lines.
-        clamped: Whether the text is cut off at max_lines and fades out.
+        clamped: Whether the text is cut off, at max_lines or while unfolding, and fades out.
     """
 
     textEdited = Signal(str)
@@ -151,6 +151,8 @@ class AutoTextEdit(QTextEdit):
         self.max_lines = 0
         self.expanded = False
         self.clamped = False
+        self._cap: int | None = None  # Height the text is cut off at while it unfolds or folds.
+        self._unfold: motion.Tween | None = None
         self.setAcceptRichText(False)
         self.setFrameShape(QFrame.NoFrame)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -347,7 +349,7 @@ class AutoTextEdit(QTextEdit):
         doc_h = self.document().size().height()
         line_h = self.fontMetrics().lineSpacing() + 2 * self.document().documentMargin()
         h = math.ceil(max(doc_h, line_h)) + 2
-        limit = self._limit()
+        limit = self._limit() if self._cap is None else self._cap
         self.clamped = limit is not None and limit < h
         if self.clamped:
             h = limit
@@ -356,21 +358,50 @@ class AutoTextEdit(QTextEdit):
         if self.clamped:
             self.verticalScrollBar().setValue(0)
 
+    def unfold_from(self, start: int) -> None:
+        """Eases the text's bottom edge from height start to where it now belongs.
+
+        Call it after a change that shows more or less of the text (expanded, max_lines, read-only).
+        The cut-off text keeps fading out at the moving edge.
+
+        Args:
+            start: The editor's height before the change.
+        """
+        if self._unfold is not None:
+            self._unfold.stop()
+            self._unfold = None
+        self._cap = None
+        self._fit_height()
+        end = self.height()
+        if start == end or not self.isVisible():
+            return
+
+        def step(v: float) -> None:
+            self._cap = round(start + (end - start) * v)
+            self._fit_height()
+            self.viewport().update()
+
+        def done() -> None:
+            self._cap = None
+            self._unfold = None
+            self._fit_height()
+            self.viewport().update()
+
+        self._unfold = motion.Tween(self, motion.UNFOLD_MS, step, done, easing=motion.UNFOLD_EASING)
+        self._unfold.start()
+
     def fade_span(self) -> float:
         """Returns how far above its bottom edge cut-off text starts to fade out, in px."""
         return self.fontMetrics().lineSpacing() * FADE_LINES
 
     def _paint_faded(self) -> None:
-        """Paints the text fading out towards the bottom edge, at full resolution."""
+        """Paints the text fading out towards the bottom edge, every line where unfaded text has it."""
+        # Drawn straight onto the viewport, as unfaded text is: an image in between rounds lines
+        # and glyphs to other pixels, and they jump when the item unfolds. The fade goes in strips
+        # one device pixel tall, each a little more transparent.
         view = self.viewport()
-        dpr = view.devicePixelRatioF()
-        image = QImage(view.size() * dpr, QImage.Format_ARGB32_Premultiplied)
-        image.setDevicePixelRatio(dpr)
-        image.fill(Qt.transparent)
-        p = QPainter(image)
         context = QAbstractTextDocumentLayout.PaintContext()
         context.palette = self.palette()
-        context.clip = QRectF(view.rect())
         marks = []
         for extra in self.extraSelections():
             mark = QAbstractTextDocumentLayout.Selection()
@@ -383,15 +414,28 @@ class AutoTextEdit(QTextEdit):
             mark.format.setForeground(self.palette().highlightedText())
             marks.append(mark)
         context.selections = marks
-        self.document().documentLayout().draw(p, context)
-        height = view.height()
-        mask = QLinearGradient(0, height - self.fade_span(), 0, height)
-        mask.setColorAt(0.0, Qt.black)
-        mask.setColorAt(1.0, Qt.transparent)
-        p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-        p.fillRect(view.rect(), mask)
+        layout = self.document().documentLayout()
+        p = QPainter(view)
+
+        def draw(top: float, bottom: float, opacity: float) -> None:
+            clip = QRectF(0, top, view.width(), bottom - top)
+            context.clip = clip
+            p.setClipRect(clip)
+            p.setOpacity(opacity)
+            layout.draw(p, context)
+
+        # Strip edges on the window's device pixels, which is where the text's lines snap to.
+        dpr = view.devicePixelRatioF()
+        origin = view.mapTo(view.window(), QPoint(0, 0)).y() * dpr
+        height, span = view.height(), self.fade_span()
+        first = math.floor(origin + max(0.0, height - span) * dpr)
+        draw(0.0, (first - origin) / dpr, 1.0)
+        for row in range(first, math.ceil(origin + height * dpr)):
+            top, bottom = (row - origin) / dpr, (row + 1 - origin) / dpr
+            opacity = min(1.0, (height - (top + bottom) / 2) / span)
+            if opacity > 0.0:
+                draw(top, bottom, opacity)
         p.end()
-        QPainter(view).drawImage(0, 0, image)
 
     def _hold_top(self, value: int) -> None:
         """Keeps cut-off text at its start: a click or a selection must not scroll it."""
@@ -1104,6 +1148,9 @@ class ItemRow(QWidget):
             self.due_btn.setProperty("hoverRadius", FIELD_RADIUS)  # The radius of its box in note_qss.
             self.due_btn.clicked.connect(lambda: self.dueClicked.emit(self))
             col.addWidget(self.due_btn, 0, Qt.AlignLeft)
+        # Keeps the text at the top while the row is briefly taller than it: a folding item's text
+        # shrinks a frame before its row does, and would otherwise drop to the middle and back.
+        col.addStretch(1)
         row.addLayout(col, 1)
 
         self.del_btn = HoldDeleteButton(theme, self)
@@ -1147,8 +1194,9 @@ class ItemRow(QWidget):
     def set_editing(self, editing: bool) -> None:
         """Enters or leaves edit mode, easing the delete button's visibility and the row's height."""
         self.editing = editing
-        start = self.height()
+        start, text_start = self.height(), self.editor.height()
         self.editor.setReadOnly(not editing)  # Edited text shows in full.
+        self.editor.unfold_from(text_start)
         self._ease_to_fit(start)
         if not editing:
             self.del_btn.cancel()
@@ -1165,11 +1213,11 @@ class ItemRow(QWidget):
         self._edit_tween.start()
 
     def set_expanded(self, expanded: bool) -> None:
-        """Shows the text in full, or cut off at MAX_LINES again, easing the row's height."""
+        """Shows the text in full, or cut off at MAX_LINES again, unfolding it in place."""
         if expanded != self.editor.expanded:
-            start = self.height()
+            start = self.editor.height()
             self.editor.set_expanded(expanded)
-            self._ease_to_fit(start)
+            self.editor.unfold_from(start)
 
     def _ease_to_fit(self, start: int) -> None:
         """Eases the row from height start to its natural height, if it is on screen and changes."""

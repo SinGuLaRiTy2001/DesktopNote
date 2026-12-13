@@ -2,13 +2,14 @@
 
 Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
+import math
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -21,8 +22,21 @@ from desktopnote.theme import LIGHT  # noqa: E402
 _app = QApplication.instance() or QApplication(sys.argv)
 _app.setQuitOnLastWindowClosed(False)
 
-LONG = "\n".join(f"Line {i}" for i in range(1, 13))
+LONG = "\n".join(f"Line {i}" for i in range(1, 25))
 WRAPPED = "word " * 120
+
+
+class _Moves(QObject):
+    """Calls back on every move of the widget it filters."""
+
+    def __init__(self, moved):
+        super().__init__()
+        self.moved = moved
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Move:
+            self.moved()
+        return False
 
 
 class LineLimitTest(unittest.TestCase):
@@ -44,10 +58,21 @@ class LineLimitTest(unittest.TestCase):
         QTest.qWait(10)
 
     def settle(self):
-        QTest.qWait(motion.ITEM_IN_MS + 80)
+        QTest.qWait(max(motion.ITEM_IN_MS, motion.UNFOLD_MS) + 80)
 
     def line_height(self, row):
         return row.editor.fontMetrics().lineSpacing()
+
+    def line_bottoms(self, row):
+        """Returns the bottom of each line of the row's text, in editor pixels, as laid out."""
+        doc = row.editor.document()
+        bottoms, block = [], doc.begin()
+        while block.isValid():
+            top = doc.documentLayout().blockBoundingRect(block).top()
+            lines = block.layout()
+            bottoms += [top + lines.lineAt(i).y() + lines.lineAt(i).height() for i in range(lines.lineCount())]
+            block = block.next()
+        return bottoms
 
     def test_a_long_item_shows_its_first_lines(self):
         long, short, wrapped, code = self.win.rows
@@ -55,7 +80,9 @@ class LineLimitTest(unittest.TestCase):
         self.assertFalse(short.editor.clamped)
         for row in (long, wrapped):
             with self.subTest(text=row.item.text[:10]):
-                self.assertAlmostEqual(row.editor.height(), MAX_LINES * self.line_height(row), delta=8)
+                shown = self.line_bottoms(row)[MAX_LINES - 1]
+                self.assertGreaterEqual(row.editor.height(), shown, "the last line shown is whole")
+                self.assertLess(row.editor.height(), shown + self.line_height(row), "and the next one is cut")
         self.assertTrue(wrapped.editor.clamped, "wrapped lines count as shown")
         self.assertTrue(code.editor.clamped, "hidden fences are room, not lines")
 
@@ -76,19 +103,54 @@ class LineLimitTest(unittest.TestCase):
         self.assertFalse(long.editor.expanded)
         self.assertEqual(long.height(), cut)
 
-    def test_opening_and_closing_ease_the_row_height(self):
+    def test_opening_and_closing_unfold_the_text_in_place(self):
         long, short = self.win.rows[:2]
-        cut = long.height()
+        cut, text_cut = long.height(), long.editor.height()
         QTest.mouseClick(long.editor.viewport(), Qt.LeftButton, pos=QPoint(20, 10))
-        QTest.qWait(motion.ITEM_IN_MS // 3)
-        self.assertLess(cut, long.height())
-        self.assertLess(long.height(), long.editor.height(), "still growing towards the full text")
+        QTest.qWait(motion.UNFOLD_MS // 2)
+        self.assertLess(text_cut, long.editor.height())
+        self.assertTrue(long.editor.clamped, "the text fades out at the moving edge")
+        self.assertEqual(long.height() - long.editor.height(), cut - text_cut, "the row follows the text")
         self.settle()
-        full = long.height()
+        text_full = long.editor.height()
+        self.assertFalse(long.editor.clamped)
         QTest.mouseClick(short.editor.viewport(), Qt.LeftButton, pos=QPoint(10, 8))
-        QTest.qWait(motion.ITEM_IN_MS // 3)
-        self.assertLess(cut, long.height())
-        self.assertLess(long.height(), full, "shrinking back")
+        QTest.qWait(motion.UNFOLD_MS // 6)
+        self.assertGreater(long.editor.height(), (text_cut + text_full) / 2, "folds, not cut off first")
+        self.settle()
+        self.assertEqual(long.editor.height(), text_cut)
+
+    def test_the_text_stays_in_place_while_it_folds(self):
+        long = self.win.rows[0]
+        long.set_expanded(True)
+        self.settle()
+        top = long.editor.y()
+        tops = {top}
+        watch = _Moves(lambda: tops.add(long.editor.y()))
+        long.editor.installEventFilter(watch)
+        long.set_expanded(False)
+        self.settle()
+        long.editor.removeEventFilter(watch)
+        self.assertEqual(tops, {top}, "the text shrinks a frame before its row and must not drop")
+
+    def test_folded_text_looks_the_same_as_unfolded_above_its_fade(self):
+        # Only fractional display scaling shows a difference: run it on a 125 % screen with
+        # QT_QPA_PLATFORM=windows. Offscreen, at 100 %, it passes either way.
+        long = self.win.rows[0]
+        view = long.editor.viewport()
+        top = view.mapTo(self.win, QPoint(0, 0))
+        above = QRect(top.x(), top.y(), view.width(), view.height() - math.ceil(long.editor.fade_span()))
+
+        def shot():
+            full = self.win.grab().toImage()  # The whole window, so the text keeps its pixel grid.
+            scale = full.devicePixelRatio()
+            return full.copy(QRect(round(above.x() * scale), round(above.y() * scale),
+                                   round(above.width() * scale), round(above.height() * scale)))
+
+        folded = shot()
+        long.set_expanded(True)
+        self.settle()
+        self.assertEqual(folded, shot(), "folding must not move or redraw the lines that stay")
 
     def test_a_click_that_selects_text_does_not_open_the_item(self):
         long = self.win.rows[0]
