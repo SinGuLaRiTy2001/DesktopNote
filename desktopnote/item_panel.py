@@ -1,24 +1,35 @@
 """An item of a note, open in a glass panel of its own."""
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QToolButton, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QTextEdit, QToolButton, QWidget
 
-from . import icons
+from . import icons, md_edit, motion
 from .controls import bar_button
 from .history import State
 from .i18n import tr
 from .items import ItemRow
 from .models import Item, Note
 from .note_window import MIN_SIZE, NoteWindow
+from .theme import BAR_CONTROL
+
+# The formatting buttons: icon, tooltip key and command. Lists are for text items only.
+FORMATS = (
+    ("bold", "format.bold", lambda edit: md_edit.toggle_inline(edit, "**")),
+    ("italic", "format.italic", lambda edit: md_edit.toggle_inline(edit, "*")),
+    ("strike", "format.strike", lambda edit: md_edit.toggle_inline(edit, "~~")),
+    ("list", "format.list", lambda edit: md_edit.toggle_prefix(edit, "bullet")),
+    ("link", "format.link", md_edit.insert_link),
+)
 
 
 class ItemPanel(NoteWindow):
     """A window showing one item of a note, opened by dragging the item out of the note.
 
-    It looks and works like its note, tag colour, scrolling, search, editing and undo included,
-    but has no title and only two buttons: Edit and Merge Back. The item stays in the note, which
-    shows it as a link to the panel. The panel's geometry is kept in Item.panel.
+    It looks and works like its note, tag colour, staying on top, scrolling, search, editing and
+    undo included, but has no title and only two buttons: Edit and Merge Back. While editing,
+    Markdown formatting buttons rise in where the note has its add buttons. The item stays in the
+    note, which shows it as a link to the panel. The panel's geometry is kept in Item.panel.
 
     Signals:
         mergeRequested: Merging the item back into its note was requested; carries this panel.
@@ -46,20 +57,44 @@ class ItemPanel(NoteWindow):
         for button in (*self._add_buttons, self.btn_more):
             button.hide()
         self._add_buttons, self._add_fx = [], []
+        self._formats: list[tuple[QToolButton, str, str]] = []  # Button, icon and tooltip key.
+        lay = bar.layout()
+        for index, (icon, key, command) in enumerate(FORMATS):
+            button = bar_button(QToolButton(self), lambda _=False, command=command: self._format(command))
+            button.setFocusPolicy(Qt.NoFocus)  # The text keeps its focus and selection.
+            button.hide()
+            lay.insertWidget(index, button)
+            self._formats.append((button, icon, key))
+            if icon == "list" and self.item.type != "text":
+                continue  # To-dos and reminders take inline styles only.
+            fx = motion.ShiftFade(button)
+            button.setGraphicsEffect(fx)
+            self._add_buttons.append(button)
+            self._add_fx.append(fx)
         self.btn_merge = bar_button(QToolButton(self), lambda: self.mergeRequested.emit(self))
-        bar.layout().addWidget(self.btn_merge)
+        lay.addWidget(self.btn_merge)
         return bar
 
     def _fit_minimum_width(self) -> None:
-        self.setMinimumWidth(MIN_SIZE.width())
+        """Keeps the panel wide enough for its formatting buttons, Done and Merge Back."""
+        lay = self.bottom.widget(0).layout()
+        margins = lay.contentsMargins()
+        count = len(self._add_buttons) + 2
+        needed = (margins.left() + margins.right() + count * lay.spacing() + len(self._add_buttons) * BAR_CONTROL
+                  + self.mode_slot.width() + BAR_CONTROL)
+        self.setMinimumWidth(max(MIN_SIZE.width(), needed))
 
     def retranslate(self) -> None:
         super().retranslate()
         self.btn_merge.setToolTip(tr("panel.merge"))
+        for button, _icon, key in self._formats:
+            button.setToolTip(tr(key))
 
     def apply_theme(self, theme) -> None:
         super().apply_theme(theme)
         self.btn_merge.setIcon(icons.icon("panel_merge", theme.secondary))
+        for button, icon, _key in self._formats:
+            button.setIcon(icons.icon(icon, theme.secondary))
 
     @staticmethod
     def _shows_title(editing: bool, title: str) -> bool:
@@ -76,6 +111,16 @@ class ItemPanel(NoteWindow):
         row = super()._add_row(item, index)
         row.highlight = row.liftable = row.deletable = False  # Alone in the panel, it needs no box.
         return row
+
+    def _format(self, command) -> None:
+        """Runs a formatting command on the item's text, at the end of it if it has no focus."""
+        if not self.rows:
+            return
+        row = self.rows[0]
+        editor: QTextEdit = row.editor
+        if not editor.hasFocus():
+            row.focus_editor()
+        command(editor)
 
     def sync_item(self) -> None:
         """Shows a change made to the item in its note."""

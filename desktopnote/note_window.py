@@ -256,7 +256,7 @@ class NoteWindow(GlassWindow):
         keep_on_screen: Moves a note's geometry back on screen where needed; set by the app.
     """
 
-    MODE_STAGGER = 0.2  # Share of the mode switch by which each add button follows the one before.
+    MODE_STAGGER = 0.2  # Share of the switch by which the second of three add buttons follows the first.
     MODE_RISE = 6  # Px the add buttons rise into place as they fade in.
     UNDO_MS = 5000  # How long the undo bar shows after an item is deleted.
     BAR_SLIDE_MS = 340  # Switching the bottom bar's toolbar, find bar and delete confirmation.
@@ -1173,9 +1173,11 @@ class NoteWindow(GlassWindow):
         cross, rise = QEasingCurve(QEasingCurve.InOutCubic), QEasingCurve(QEasingCurve.OutCubic)
         self.mode_slot.set_level(cross.valueForProgress(level))
         share = 1.0 - 2 * self.MODE_STAGGER  # Each add button's part of the switch.
+        # Spread so the last button finishes with the switch, however many there are.
+        stagger = 2 * self.MODE_STAGGER / max(1, len(self._add_buttons) - 1)
         for i, (button, fx) in enumerate(zip(self._add_buttons, self._add_fx)):
             # From the left when entering; the reverse when leaving, as the level runs back.
-            local = min(1.0, max(0.0, (level - i * self.MODE_STAGGER) / share))
+            local = min(1.0, max(0.0, (level - i * stagger) / share))
             v = rise.valueForProgress(local)
             fx.set(v * (1.0 - self._undo_level), dy=self.MODE_RISE * (1.0 - v))
             button.setVisible(level > 0.0 and self._undo_level < 1.0)

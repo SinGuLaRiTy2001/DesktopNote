@@ -141,8 +141,10 @@ and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item be
 format the selection. Click a link to open it, or `Ctrl`+click while editing.
 
 **Item panels.** Hold an item and drag it out of the note to open it in a panel of its own. The note
-shows the item's first line as a link to the panel; click it to bring the panel to the front. The
-button at the bottom right of the panel merges the item back into the note.
+shows the item's first line as a link to the panel; click it to bring the panel to the front. While
+you edit in the panel, the buttons at the bottom left make the selection bold, italic or struck
+through, turn lines into a bulleted list, or add a link. The button at the bottom right merges the
+item back into the note.
 
 **Find.** `Ctrl+F` finds text in the note; `Enter` and `Shift+Enter` go to the next and previous
 match. The button next to the arrows switches to all notes, listing every match above the bar;

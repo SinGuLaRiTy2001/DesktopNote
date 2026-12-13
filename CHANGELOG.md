@@ -12,8 +12,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   and links. `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection, and `Enter`
   continues a list. A click opens a link (`Ctrl`+click while editing).
 - Item panels: hold an item and drag it out of its note to open it in a panel of its own, with the
-  note's look, scrolling, search and undo. The note shows a link to the panel in the item's place;
-  **Merge Back** closes the panel. Panels reopen where they were.
+  note's look, scrolling, search and undo. While editing, buttons at the bottom format the text:
+  bold, italic, strikethrough, bulleted list and link. The note shows a link to the panel in the
+  item's place; **Merge Back** closes the panel. Panels reopen where they were.
 
 ## [1.0.0] - 2026-12-12
 

@@ -173,6 +173,42 @@ class ItemPanelTest(unittest.TestCase):
         win.set_editing(False)
         self.assertIn(panel.item, self.note.items)
 
+    def test_formatting_buttons_show_while_editing(self):
+        panel = self.tear()
+        buttons = {icon: button for button, icon, _key in panel._formats}
+        self.assertFalse(any(b.isVisible() for b in buttons.values()))
+        panel.set_editing(True)
+        QTest.qWait(400)
+        shown = [icon for icon, b in buttons.items() if b.isVisible()]
+        self.assertEqual(shown, ["bold", "italic", "strike", "link"], "a to-do takes inline styles only")
+        text_panel = self.tear(index=2)
+        text_panel.set_editing(True)
+        QTest.qWait(400)
+        self.assertTrue(all(b.isVisible() for b, _icon, _key in text_panel._formats))
+        for fx in text_panel._add_fx:
+            self.assertEqual((fx._opacity, fx.dy), (1.0, 0.0), "every button has finished rising")
+        self.assertGreaterEqual(text_panel.minimumWidth(), text_panel.bottom.widget(0).sizeHint().width())
+
+    def test_a_formatting_button_styles_the_selection(self):
+        panel = self.tear(index=2)
+        panel.set_editing(True)
+        editor = panel.rows[0].editor
+        panel.activateWindow()
+        QTest.qWait(20)
+        editor.setFocus()
+        cursor = editor.textCursor()
+        cursor.setPosition(0)
+        cursor.setPosition(1, cursor.MoveMode.KeepAnchor)
+        editor.setTextCursor(cursor)
+        bold = next(b for b, icon, _key in panel._formats if icon == "bold")
+        bold.click()
+        self.assertEqual(self.note.items[2].text, "**C**")
+        self.assertTrue(editor.hasFocus())
+        self.assertEqual(bold.focusPolicy(), Qt.NoFocus)
+        listed = next(b for b, icon, _key in panel._formats if icon == "list")
+        listed.click()
+        self.assertEqual(self.note.items[2].text, "- **C**")
+
 
 class PanelDataTest(unittest.TestCase):
     """The panel geometry is saved with its item."""

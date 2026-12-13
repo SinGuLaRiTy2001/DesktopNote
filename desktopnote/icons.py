@@ -65,6 +65,22 @@ _PATHS: dict[str, str] = {
         f'<path {_STROKE} d="M4 15.5V6a2.5 2.5 0 0 1 2.5-2.5h9M10.5 11.5h6M10.5 15.5h4"/>'
     ),
     "search": f'<circle {_STROKE} cx="10.5" cy="10.5" r="6"/><path {_STROKE} d="M15 15l5 5"/>',
+    # Markdown formatting in an item panel.
+    "bold": f'<path {_stroke(2.4)} d="M8 5h4.75a3.5 3.5 0 0 1 0 7H8zM8 12h5.5a3.5 3.5 0 0 1 0 7H8z"/>',
+    "italic": f'<path {_STROKE} d="M10.5 5h7M6.5 19h7M14 5l-4 14"/>',
+    "strike": (
+        f'<path {_STROKE} d="M16.5 7.6C15.8 6 14.2 5 12 5 9.5 5 7.6 6.3 7.6 8.4c0 1.4.9 2.3 2.4 2.9'
+        f'M5 12.5h14M7.6 16.4C8.3 18 9.9 19 12.2 19c2.6 0 4.4-1.3 4.4-3.4 0-.6-.1-1.1-.4-1.5"/>'
+    ),
+    "list": (
+        '<circle fill="{c}" cx="5.5" cy="7" r="1.3"/><circle fill="{c}" cx="5.5" cy="12" r="1.3"/>'
+        '<circle fill="{c}" cx="5.5" cy="17" r="1.3"/>'
+        f'<path {_STROKE} d="M9.5 7h10M9.5 12h10M9.5 17h10"/>'
+    ),
+    "link": (
+        f'<path {_STROKE} d="M10.2 13.8a3.9 3.9 0 0 0 5.5 0l3-3a3.9 3.9 0 0 0-5.5-5.5l-1.2 1.2'
+        f'M13.8 10.2a3.9 3.9 0 0 0-5.5 0l-3 3a3.9 3.9 0 0 0 5.5 5.5l1.2-1.2"/>'
+    ),
     # An item in its own panel, and merging it back: the same box, the arrow leaving or entering.
     "panel_open": (
         f'<path {_STROKE} d="M10.5 5.5H7A2.5 2.5 0 0 0 4.5 8v9A2.5 2.5 0 0 0 7 19.5h9a2.5 2.5 0 0 0 2.5-2.5v-3.5"/>'
