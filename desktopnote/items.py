@@ -39,7 +39,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
-    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QSizePolicy,
     QSpacerItem,
@@ -678,6 +677,63 @@ class LeadButton(QToolButton):
         p.restore()
 
 
+class _LiftShadow(QWidget):
+    """The soft shadow under a lifted row, drawn behind it in the row's parent.
+
+    A graphics effect would draw the row itself through an off-screen image placed on whole
+    device pixels, which at fractional display scaling moves some of its text lines by a pixel.
+
+    Attributes:
+        alpha: Opacity of the shadow colour, 0..1.
+    """
+
+    def __init__(self, row: "ItemRow"):
+        super().__init__(row.parentWidget())
+        self._row = row
+        self.alpha = 0.0
+        self._pm: QPixmap | None = None
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        row.destroyed.connect(self.deleteLater)
+        self.follow()
+        self.show()
+
+    def follow(self) -> None:
+        """Places the shadow around the row, offset down, and just behind it."""
+        blur, dy = self._row.SHADOW_BLUR, self._row.SHADOW_DY
+        rect = self._row.geometry().adjusted(-blur, dy - blur, blur, dy + blur)
+        if rect.size() != self.size():
+            self._pm = None
+        self.setGeometry(rect)
+        self.stackUnder(self._row)
+
+    def set_alpha(self, alpha: float) -> None:
+        """Sets the shadow's opacity and repaints it."""
+        if alpha != self.alpha:
+            self.alpha = alpha
+            self.update()
+
+    def paintEvent(self, _):
+        if self.alpha <= 0.0:
+            return
+        dpr = self.devicePixelRatioF()
+        if self._pm is None or self._pm.devicePixelRatio() != dpr:
+            blur = self._row.SHADOW_BLUR
+            pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.transparent)
+            shape = QPainter(pm)
+            shape.setRenderHint(QPainter.Antialiasing)
+            shape.setPen(Qt.NoPen)
+            shape.setBrush(Qt.black)
+            radius = self._row.RADIUS
+            shape.drawRoundedRect(QRectF(self.rect()).adjusted(blur, blur, -blur, -blur), radius, radius)
+            shape.end()
+            self._pm = motion.blur(pm, blur)
+        p = QPainter(self)
+        p.setOpacity(self.alpha)
+        p.drawPixmap(0, 0, self._pm)
+
+
 class ItemRow(QWidget):
     """One content item (text, todo or reminder) inside a note.
 
@@ -770,7 +826,7 @@ class ItemRow(QWidget):
         self._hold.timeout.connect(self._start_drag)
         self._hint = QTimer(self, singleShot=True, interval=self.HINT_MS)
         self._hint.timeout.connect(self._show_hold)
-        self._shadow: QGraphicsDropShadowEffect | None = None  # Only while lifted for a drag.
+        self._shadow: _LiftShadow | None = None  # Only while lifted for a drag.
         self._backdrop: QPixmap | None = None  # Frosted view of what lies beneath, while lifted.
 
         row = QHBoxLayout(self)
@@ -870,11 +926,8 @@ class ItemRow(QWidget):
 
     def set_lifted(self, lifted: bool) -> None:
         """Eases the dragged look in or out: a frosted, raised pane and a soft shadow."""
-        if lifted and self._shadow is None:
-            self._shadow = QGraphicsDropShadowEffect(self)
-            self._shadow.setBlurRadius(self.SHADOW_BLUR)
-            self._shadow.setOffset(0, self.SHADOW_DY)
-            self.setGraphicsEffect(self._shadow)
+        if lifted and self._shadow is None and self.parentWidget() is not None:
+            self._shadow = _LiftShadow(self)
             self._sync_shadow()
         self._ease("_lift", 1.0 if lifted else 0.0, self.RISE_MS if lifted else self.SETTLE_MS)
 
@@ -892,19 +945,15 @@ class ItemRow(QWidget):
 
         Its size and offset stay fixed, so the row's text keeps its pixels while the row rises.
         """
-        if self._shadow is not None and self.graphicsEffect() is not self._shadow:
-            self._shadow = None  # Replaced, e.g. by the fade of a deleted row.
         if self._shadow is None:
             return
         level = self._rise()
-        if level <= 0.0 and not self._dragging:
-            self.setGraphicsEffect(None)  # Deletes the effect.
+        if (level <= 0.0 and not self._dragging) or self._deleted:
+            self._shadow.deleteLater()
             self._shadow = None
             self._backdrop = None
             return
-        color = QColor(0, 0, 0)
-        color.setAlphaF(self.SHADOW_ALPHA[self.theme.dark] * level)
-        self._shadow.setColor(color)
+        self._shadow.set_alpha(self.SHADOW_ALPHA[self.theme.dark] * level)
 
     def _held(self) -> None:
         """Asks for the item to be deleted once its delete button has been held."""
@@ -931,6 +980,13 @@ class ItemRow(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._place_delete()
+        if self._shadow is not None:
+            self._shadow.follow()
+
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        if self._shadow is not None:
+            self._shadow.follow()
 
     def _visible_level(self) -> float:
         """Returns how visible the × is: hover, edit, not lifted."""

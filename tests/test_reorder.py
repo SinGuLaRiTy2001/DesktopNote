@@ -88,6 +88,29 @@ class ReorderTest(unittest.TestCase):
         self.press_text(row, row.HOLD_MS + 100)
         self.assertEqual(started, [row, row])
 
+    def test_a_lifted_row_is_drawn_live_with_its_shadow_behind(self):
+        win = self.win
+        row = win.rows[1]
+        view = row.editor.viewport()
+        at = QPoint(10, view.height() // 2)
+        QTest.mousePress(view, Qt.LeftButton, Qt.NoModifier, at)
+        QTest.qWait(row.HOLD_MS + row.RISE_MS + 100)
+        self.assertTrue(row.dragging)
+        self.assertIsNone(row.graphicsEffect(), "an effect would draw the text through an image")
+        shadow = row._shadow
+        self.assertIsNotNone(shadow)
+        self.assertGreater(shadow.alpha, 0)
+        self.assertTrue(shadow.geometry().contains(row.geometry()))
+        siblings = win.content.children()
+        self.assertLess(siblings.index(shadow), siblings.index(row), "the shadow lies behind the row")
+        to = QPointF(at + QPoint(0, 20))
+        QApplication.sendEvent(view, QMouseEvent(QEvent.MouseMove, to, QPointF(view.mapToGlobal(to)),
+                                                 Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+        self.assertEqual(shadow.geometry().center().y() - row.SHADOW_DY, row.geometry().center().y(), "it follows")
+        QTest.mouseRelease(view, Qt.LeftButton, Qt.NoModifier, at + QPoint(0, 20))
+        self.settle(row.SETTLE_MS + 300)
+        self.assertIsNone(row._shadow, "gone once the row has settled")
+
     def test_a_quick_click_does_not_drag(self):
         self.win.set_editing(True)
         self.settle()
