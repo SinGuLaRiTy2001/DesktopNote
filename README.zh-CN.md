@@ -19,19 +19,19 @@ DesktopNote 是一款轻量的 Windows 桌面便笺应用。毛玻璃效果的�
 
 ## 功能
 
-**便笺与效率**
+### 便笺与效率
 
 - 每张便笺可包含三种条目：自由文本、可勾选完成的待办事项，以及带日期和时间的提醒事项。
 - 提醒事项在一小时内到期时变为橙色，到期时显示 Windows 通知。
 - 可为便笺添加标题；按住条目片刻再拖动，即可调整顺序。
 - 便笺中的每项更改都可撤销和重做；支持键盘快捷键，并可跨条目选择文本。
-- 条目支持 Markdown 样式。
+- 条目支持 Markdown：标题、列表、链接，以及带语法着色的代码块。
 - 把条目拖出便笺，即可在单独的面板中打开。
 - 在当前便笺或所有便笺中查找文本。
 - 颜色标签：可从预设颜色或任意自定义颜色中选择，便于区分不同便笺。
 - 窗口置顶：让需要的便笺始终显示在其他窗口之上。
 
-**桌面体验**
+### 桌面体验
 
 - 毛玻璃效果的便笺，跟随 Windows 的浅色或深色模式，也可手动选择主题。
 - 对齐吸附：把便笺拖到另一张便笺附近，它会贴靠过去并与之边缘对齐；靠近显示器边缘时会贴住边缘。
@@ -40,87 +40,51 @@ DesktopNote 是一款轻量的 Windows 桌面便笺应用。毛玻璃效果的�
 - 通过系统托盘菜单新建便笺、把所有便笺带到最前、按名称跳转到某张便笺，以及更改设置。
 - 流畅的缓动动画，支持英文和简体中文，并提供五档文字大小。
 
-**自动化与可靠性**
+### 自动化与可靠性
 
 - 命令行工具 `desktopnote-cli` 可读取和修改便笺，并以 JSON 输出，适用于脚本和 AI 智能体。
 - 输入时自动保存，同时保留上一版本的备份，以及最近一周每天一份的副本。
-- 按需检查更新并支持一键安装；更新中断后，可通过基于事务日志的恢复机制自动恢复。
+- 按需检查更新并一键安装；更新中断时会自动回滚。
 
-## 架构
+## 安装
 
-DesktopNote 是基于 PySide6（Qt for Python）的 Python 应用，通过 Win32 和 DWM API 实现 Windows 专属的系统集成。
-
-```mermaid
-flowchart LR
-    subgraph GUI["DesktopNote 进程"]
-        UI["便笺窗口与托盘菜单"]
-        Controller["应用控制器"]
-        Server["本地服务"]
-        Updater["更新程序"]
-    end
-    CLI["desktopnote-cli"]
-    Commands["便笺模型与命令"]
-    Storage[("存储：notes.json、备份、锁")]
-    Windows["Windows 集成：毛玻璃、通知、开机启动"]
-    Releases["GitHub Releases"]
-    Script["带事务日志的更新脚本"]
-
-    UI <--> Controller
-    Controller --> Commands
-    Controller --> Storage
-    Server --> Controller
-    CLI -- "本地进程间通信（应用运行时）" --> Server
-    CLI -- "加锁访问文件（应用未运行时）" --> Storage
-    CLI --> Commands
-    UI --> Windows
-    Controller --> Windows
-    Updater -- "HTTPS，按需" --> Releases
-    Updater --> Script
-    Script -- "安装或回滚更新，然后重新启动" --> GUI
-```
-
-- **桌面应用。** 负责便笺窗口（包括编辑、撤销历史和查找）、托盘菜单和提醒事项。每个用户只运行一个实例；再次启动时，会把便笺带到最前。
-- **模型与存储。** 便笺以 JSON 形式保存，并保留备份。
-- **命令行。** `desktopnote-cli` 与应用共用同一套便笺命令。应用运行时，命令交给应用执行，修改会立即显示；否则直接修改数据文件。
-- **更新。** 更新程序在 GitHub 上查找较新的版本，验证下载内容后安装。更新中断时会回滚。
-- **Windows 集成。** 毛玻璃效果、窗口置顶、通知和开机启动仅适用于 Windows。
-
-## 快速开始
-
-系统要求：64 位 Windows 10 或 11。完整的毛玻璃效果需要 Windows 11 22H2 或更高版本；更早的版本使用较简单的模糊效果。
+需要 64 位 Windows 10 或 11。完整的毛玻璃效果需要 Windows 11 22H2 或更高版本；更早的版本使用较简单的模糊效果。
 
 1. 从 [Releases](https://github.com/SinGuLaRiTy2001/DesktopNote/releases) 下载 `DesktopNote-<version>-win64.zip`。
-2. 解压到任意位置（例如 `%LOCALAPPDATA%\Programs\`），然后运行 `DesktopNote\DesktopNote.exe`。DesktopNote 是便携式应用，无需安装。首次运行时，Windows 可能提示这是来自未知发布者的应用，请选择 **更多信息** → **仍要运行**。
+2. 解压到任意位置（例如 `%LOCALAPPDATA%\Programs\`），然后运行 `DesktopNote\DesktopNote.exe`。无需安装。
+3. 如果 Windows 提示这是来自未知发布者的应用，请选择 **更多信息** → **仍要运行**。
 
-DesktopNote 在系统托盘中运行。首次启动时，它会打开一张欢迎便笺介绍基本用法，使用 Windows 的语言，并从此随 Windows 一起启动（可在 **设置** 中更改）。如需移除，先关闭 **开机自动启动**，退出应用，再删除其文件夹；你的便笺仍保存在数据文件夹中（见[数据与隐私](#数据与隐私)）。
+如需移除 DesktopNote，先关闭 **开机自动启动**，退出应用，再删除其文件夹。你的便笺仍保存在数据文件夹中（见[数据与隐私](#数据与隐私)）。
 
-## 使用
+## 快速上手
 
-界面中把每张便笺称为“记事板”。
+DesktopNote 在系统托盘中运行，并随 Windows 一起启动。首次启动时，一张欢迎便笺会介绍基本用法。界面中把每张便笺称为“记事板”。
 
-**便笺。** 从托盘菜单（**新建记事板**）或任意便笺的 **⋯** 菜单新建便笺。拖动顶部的小横条可移动便笺，拖动边缘或角落可调整大小。双击便笺或点按右下角的铅笔按钮进入编辑；点按 **完成** 或按 `Esc` 结束编辑。
+- **新建便笺：** 在托盘菜单或便笺的 **⋯** 菜单中选择 **新建记事板**。拖动顶部的小横条可移动便笺，拖动边缘或角落可调整大小。
+- **编辑：** 双击便笺，或点按右下角的铅笔按钮。用底部的按钮添加文本、待办事项和提醒事项，然后点按 **完成** 或按 `Esc`。
+- **删除条目：** 编辑时按住条目的 **×**，直到圆环闭合。按 `Ctrl+Z` 即可恢复。
+- **整理：** 按住条目片刻，再拖到新位置；拖出便笺则会在单独的面板中打开它。
+- **查找：** 按 `Ctrl+F`。点按箭头旁的按钮可查找所有便笺。
+- **收起便笺：** 把便笺推入显示器的左、右或上边缘，直到它变为半透明，然后松开。把光标移到留下的细边上即可让它滑出。
+- **颜色标签与设置：** 便笺的 **⋯** 菜单中有颜色标签和 **置于顶层**。右键单击托盘图标可查看便笺列表和 **设置**。
 
-**条目。** 在编辑模式下，用便笺底部的按钮添加文本、待办事项和提醒事项。在待办事项或提醒事项中按 `Enter`，会在下方再添加一条。点按左侧圆圈即可勾选待办事项；点按 **添加时间** 可为提醒事项设置日期和时间。要删除条目，把鼠标悬停在条目上，按住右侧的 **×** 直到圆环闭合；点按底部的 **撤销**（或按 `Ctrl+Z`）即可恢复。
+### 快捷键
 
-**键盘。** 按 `Ctrl+E` 开始或结束编辑。按 `Tab` 和 `Shift+Tab` 移到下一条和上一条；在最后一条按 `Tab` 会新增一条。按 `Ctrl+Enter` 在下方新增一条。拖动鼠标，或按住 `Shift` 并使用方向键，可以跨条目选择文本；右键单击即可剪切、复制或粘贴。按 `Ctrl+Z` 和 `Ctrl+Y` 可撤销和重做便笺中的任何更改。
+| 按键 | 作用 |
+| --- | --- |
+| `Ctrl+E` | 开始或结束编辑 |
+| `Tab`、`Shift+Tab` | 移到下一条或上一条；在最后一条按 `Tab` 会新增一条 |
+| `Ctrl+Enter` | 在下方新增一条 |
+| `Ctrl+Z`、`Ctrl+Y` | 撤销和重做便笺中的任何更改 |
+| `Ctrl+F` | 查找；按 `Enter` 和 `Shift+Enter` 跳到下一个和上一个结果 |
+| `Ctrl+B`、`Ctrl+I`、`Ctrl+Shift+X`、`Ctrl+K` | 粗体、斜体、删除线、链接 |
+| `Esc` | 结束编辑，或关闭查找栏 |
 
-**Markdown。** 条目支持 Markdown：标题、列表、引用、粗体和斜体、链接，以及带语法着色的代码块。
+## 命令行
 
-**条目面板。** 按住条目片刻再拖出便笺，即可在单独的面板中打开它；便笺中保留指向它的链接。在面板中编辑时，可用底部的按钮设置文本格式；点按右下角的按钮可把条目合并回便笺。
+`desktopnote-cli.exe` 位于 `DesktopNote.exe` 旁边。脚本和 AI 智能体可以用它读取便笺，以及添加、修改、勾选或删除条目。
 
-**查找。** 按 `Ctrl+F` 在便笺中查找文本；按 `Enter` 和 `Shift+Enter` 跳到下一个和上一个结果。点按箭头旁的按钮可改为查找所有便笺，结果会列在查找栏上方；点按其中一条即可打开对应的便笺。
-
-**颜色标签与窗口置顶。** 打开便笺的 **⋯** 菜单，可以选择颜色标签（最后一个色块会打开调色板，并可输入十六进制颜色值）、将便笺置于顶层，或删除便笺。
-
-**屏幕边缘停靠与多显示器。** 把便笺拖到显示器的左、右或上边缘，继续往里推，直到它变为半透明，然后松开。便笺会收起，只留下一条细边；把光标移到这条细边上即可让它滑出，把它拖离边缘则取消停靠。贴靠在已收起便笺旁的便笺也会变为半透明，松开后在同一边缘收起。要把便笺移到另一块显示器，直接拖过去即可；在两块显示器相邻的边缘处，继续往前推即可越过。
-
-**托盘菜单与设置。** 单击托盘图标可把所有便笺带到最前；右键单击则打开菜单：菜单按标题或第一行列出所有便笺，**设置** 中包含主题、文字大小、语言和 **开机自动启动**。**关于 DesktopNote** 显示版本号和 **检查更新**。
-
-## 命令行与自动化
-
-`desktopnote-cli.exe` 位于发布包中 `DesktopNote.exe` 的旁边；从源码运行时，请使用 `python -m desktopnote.cli`。脚本和 AI 智能体可以用它查看便笺、新建便笺，以及添加、修改、勾选或删除条目——例如把电子邮件或日历内容转换为待办事项和提醒事项。
-
-```
+```text
 desktopnote-cli notes                                            # 所有便笺：id、标题、条目数
 desktopnote-cli show Work                                        # 一张便笺及其条目（含 id）
 desktopnote-cli add todo "Reply to Anna" --note Work             # 添加到 "Work"，不存在则新建
@@ -129,15 +93,19 @@ desktopnote-cli edit <item id> --text "Reply by Friday" --done   # 另有 --due�
 desktopnote-cli delete <item id>                                 # 删除一个条目
 ```
 
-其他命令包括 `list`（所有便笺及其条目）、`new-note [--title ...]` 和 `done <item id>`；便笺可以用 id 或标题指定。每条命令都会输出 `{"ok": true, ...}` 或 `{"ok": false, "error": "..."}`，成功时退出码为 0，出错时为 1（参数无效时为 2）；`desktopnote-cli --help` 列出所有选项。DesktopNote 运行时，修改会立即显示；否则会保存下来，在下次启动时显示。
+每条命令都以 JSON 输出结果，`desktopnote-cli --help` 列出所有命令。DesktopNote 运行时，修改会立即显示。
 
 ## 数据与隐私
 
-便笺和设置保存在 `%APPDATA%\DesktopNote\` 下的 `notes.json` 中（**设置** → **打开数据文件夹**）。每次修改都会在输入时自动保存。DesktopNote 会把上一版本保留为 `notes.json.bak`，并在 `backups\` 中保留最近七天里每天的第一个版本；如需恢复，先退出 DesktopNote，再用其中一份覆盖 `notes.json`。要把便笺迁移到另一台电脑，复制整个文件夹即可。
+便笺和设置保存在 `%APPDATA%\DesktopNote\notes.json` 中（**设置** → **打开数据文件夹**），输入时自动保存。DesktopNote 会把上一版本保留为 `notes.json.bak`，并在 `backups\` 中保留最近一周每天一份副本。如需恢复，先退出 DesktopNote，再用其中一份覆盖 `notes.json`；要把便笺迁移到另一台电脑，复制整个文件夹即可。
 
-无法读取的便笺文件永远不会被覆盖：它会被保留为 `notes-unreadable-<time>.json`，便笺会尽可能从备份中恢复，托盘图标也会提示你。警告和错误会记录在同一文件夹下的 `desktopnote.log` 中。
+无法读取的便笺文件永远不会被覆盖：DesktopNote 会保留它，从备份中恢复便笺，并在托盘中提示你。
 
-DesktopNote 本身不会上传或同步便笺内容。它只在你点按 **检查更新** 时连接互联网：向 GitHub 查询最新版本，如果你选择安装，再从那里下载。通过命令行获得访问权限的外部脚本或 AI 智能体，可能会按照各自的行为处理便笺数据。
+DesktopNote 不会上传或同步你的便笺。它只在你点按 **检查更新** 时联网，向 GitHub 查询并下载最新版本。你允许使用命令行的脚本和 AI 智能体，会按各自的方式处理便笺。
+
+## 获取帮助
+
+请在 [GitHub Issues](https://github.com/SinGuLaRiTy2001/DesktopNote/issues) 中报告问题或提问，并附上 **关于 DesktopNote** 中显示的版本号。警告和错误会记录在数据文件夹中的 `desktopnote.log` 里。
 
 ## 开发
 
@@ -157,23 +125,21 @@ py -3 -m venv .venv
 ```powershell
 $env:QT_QPA_PLATFORM = "offscreen"              # 可选：不在屏幕上显示窗口
 .\.venv\Scripts\python -m unittest discover tests
-.\.venv\Scripts\ruff check .
+.\.venv\Scripts\ruff check .                  # 代码和文档字符串
+npx markdownlint-cli2                           # Markdown 格式；需要 Node.js
 ```
 
-CI 在 Python 3.10–3.13 上运行测试，并使用构建发布版本时的确切依赖版本再运行一次。
-
 | 路径 | 用途 |
-|---|---|
-| [`desktopnote/`](desktopnote/) | 应用程序包：界面、控制器、模型、存储、命令行、更新程序 |
+| --- | --- |
+| [`desktopnote/`](desktopnote/) | 应用程序及其命令行和更新程序 |
 | [`tests/`](tests/) | 自动化测试 |
 | [`tools/`](tools/README.md) | 屏幕检查工具：对齐、文字大小、对比度和启动时间 |
 | [`scripts/`](scripts/) | 发布构建与 CI 测试运行 |
-| [`docs/`](docs/) | 发布流程与截图 |
+| [`docs/`](docs/) | [架构](docs/ARCHITECTURE.md)、[设计决策](docs/decisions/)、[发布流程](docs/RELEASING.md)（英文） |
+| [`CLAUDE.md`](CLAUDE.md) | 产品要求，以及代码、文档和提交的规则（英文） |
 | `DesktopNote.pyw`、`DesktopNoteCLI.py` | 应用和命令行的启动脚本 |
 
-## 构建与发布
-
-`scripts/build.py` 会构建便携式发布压缩包及其 SHA-256 校验文件。完整流程见 [docs/RELEASING.md](docs/RELEASING.md)，各版本的变更见 [CHANGELOG.md](CHANGELOG.md)。
+各版本的变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证
 
