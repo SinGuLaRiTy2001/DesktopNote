@@ -5,6 +5,7 @@ import json
 import logging
 import sys
 from ctypes import wintypes
+from dataclasses import replace
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from typing import Callable
@@ -222,9 +223,11 @@ class DesktopNoteApp:
         win.deleteRequested.connect(self.delete_note)
         win.searchJump.connect(self._open_match)
         win.notes_source = lambda: self.store.notes
+        win.keep_on_screen = self._ensure_on_screen
         self.windows[note.id] = win
         win.dock.restore()
         win.show_animated()
+        win.open_panels()
         return win
 
     @staticmethod
@@ -324,6 +327,7 @@ class DesktopNoteApp:
         """Removes a note, fades its window out and saves at once."""
         self.windows.pop(win.note.id, None)
         self.store.notes = [n for n in self.store.notes if n.id != win.note.id]
+        win.close_panels()
         motion.Ghost.from_screen(win, WINDOW_RADIUS)
         win.close()
         win.deleteLater()
@@ -370,6 +374,8 @@ class DesktopNoteApp:
                 win.dock.reveal(hold=True)
             else:
                 win.bring_to_front()
+            for panel in win.panels.values():
+                panel.bring_to_front()
 
     def focus_note(self, note_id: str) -> None:
         """Brings one note to the front, activates it and flashes it."""
@@ -385,9 +391,18 @@ class DesktopNoteApp:
         win.flash()
 
     def _open_match(self, note_id: str, query: str, match) -> None:
-        """Brings the note of a match found from another note to the front, on that match."""
-        self.focus_note(note_id)
+        """Brings the note of a match found from another note to the front, on that match.
+
+        A match in an item open in its own panel opens there.
+        """
         win = self.windows.get(note_id)
+        item = win.note.items[match.item] if win is not None and 0 <= match.item < len(win.note.items) else None
+        if item is not None and item.id in win.panels:
+            panel = win.panels[item.id]
+            win.raise_panel(item)
+            panel.open_search(query, replace(match, note_id=item.id, item=0))
+            return
+        self.focus_note(note_id)
         if win is not None:
             win.open_search(query, match)
 
@@ -641,7 +656,7 @@ class DesktopNoteApp:
             apply()
             return
         self._fading = True
-        targets = [(win, WINDOW_RADIUS) for win in self.windows.values()]
+        targets = [(w, WINDOW_RADIUS) for win in self.windows.values() for w in (win, *win.panels.values())]
         targets += [(menu, GlassMenu.RADIUS) for menu in (self.tray_menu, *self.tray_menu.findChildren(QMenu))]
 
         def run() -> None:

@@ -5,6 +5,7 @@ import html
 import math
 from ctypes import wintypes
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -59,6 +60,7 @@ from .theme import (
     BAR_RADIUS,
     BODY_PT,
     WINDOW_BORDER,
+    WINDOW_RADIUS,
     Theme,
     css_color,
     glow_color,
@@ -66,12 +68,16 @@ from .theme import (
     tag_color,
 )
 
+if TYPE_CHECKING:
+    from .item_panel import ItemPanel
+
 EDGE = 7  # Width in px of the resize-sensitive border.
 CORNER = 16  # Larger grab zone at the corners.
 MIN_SIZE = QSize(200, 150)  # Wider where the delete confirmation needs it.
 GLOW_HEIGHT = 44  # The tag colour fades out before the first row, so text contrast holds.
 GLOW_MS = 260  # Cross-fade when the tag changes.
 FLASH_MS = 900  # Pulse when a note is picked from the tray list.
+TEAR_OUT = 24  # Px beyond the note's edge at which a dragged item leaves for a panel of its own.
 
 
 class _HeaderGlass(QWidget):
@@ -229,6 +235,9 @@ class NoteWindow(GlassWindow):
     its grabber (snapping next to nearby notes and monitor edges, hiding at an edge), and switches
     between viewing and editing mode.
 
+    Dragging an item out of the note opens it in a panel of its own (item_panel.ItemPanel); the
+    note keeps the item, shown as a link to the panel, until the panel is merged back.
+
     Signals:
         changed: Content or geometry changed and should be persisted.
         newNoteRequested: A new note was requested from this note's menu; carries this window.
@@ -243,6 +252,8 @@ class NoteWindow(GlassWindow):
         text_scale: Scale factor applied to the note's text.
         editing: Whether the note is in editing mode.
         rows: The item rows, in note order (excluding rows still collapsing away).
+        panels: The open item panels, by item id.
+        keep_on_screen: Moves a note's geometry back on screen where needed; set by the app.
     """
 
     MODE_STAGGER = 0.2  # Share of the mode switch by which each add button follows the one before.
@@ -250,6 +261,7 @@ class NoteWindow(GlassWindow):
     UNDO_MS = 5000  # How long the undo bar shows after an item is deleted.
     BAR_SLIDE_MS = 340  # Switching the bottom bar's toolbar, find bar and delete confirmation.
     RESULTS_MIN, RESULTS_SHARE = 90, 0.5  # The results area's tallest: this share of the note, or this.
+    KEEPS_EMPTY = False  # Whether leaving editing mode keeps empty items.
 
     changed = Signal()
     newNoteRequested = Signal(object)
@@ -263,6 +275,11 @@ class NoteWindow(GlassWindow):
         self.soon_minutes = soon_minutes
         self.editing = False
         self.rows: list[ItemRow] = []
+        self.panels: dict[str, ItemPanel] = {}
+        self.keep_on_screen = lambda note: None
+        self._tear: ItemPanel | None = None  # A panel just torn off, following the pointer.
+        self._tear_grab = QPoint()  # The pointer's offset from that panel's top left.
+        self._drag_grab = QPoint()  # The pointer's offset from the dragged row's top left.
         self._snap_move = SnapMove(self)  # Snap to align while dragged.
         self.dock = EdgeDock(self)
         self._moved = False  # Whether the current move or resize moved the window.
@@ -480,6 +497,8 @@ class NoteWindow(GlassWindow):
         self._update_placeholder()
         for row in self.rows:
             row.retranslate()
+        for panel in self.panels.values():
+            panel.retranslate()
 
     def _update_placeholder(self) -> None:
         """Sets the empty-note hints of both modes, embedding the pencil icon in the viewing one."""
@@ -511,7 +530,8 @@ class NoteWindow(GlassWindow):
         self.btn_done.clicked.connect(lambda: self.set_editing(False))
         self.btn_more = bar_button(QToolButton(self), self._show_menu)
         self._add_fx = []
-        for w in (self.btn_text, self.btn_todo, self.btn_reminder):
+        self._add_buttons = [self.btn_text, self.btn_todo, self.btn_reminder]  # Shown while editing.
+        for w in self._add_buttons:
             lay.addWidget(w)
             fx = motion.ShiftFade(w)  # They rise into place as they fade in.
             w.setGraphicsEffect(fx)
@@ -596,6 +616,8 @@ class NoteWindow(GlassWindow):
             row.apply_theme(theme)
         self._apply_glass()
         self.update()
+        for panel in self.panels.values():
+            panel.apply_theme(theme)
 
     def _window_flags(self) -> Qt.WindowFlags:
         """Returns the window flags for the backdrop in use and the note's pinned state."""
@@ -623,9 +645,10 @@ class NoteWindow(GlassWindow):
         row.editRequested.connect(lambda: self.set_editing(True))
         row.finishEditing.connect(lambda: self.set_editing(False))
         row.dueClicked.connect(self._pick_due)
-        row.dragStarted.connect(lambda r, pointer: self.reorder.start(self.rows, r, pointer))
-        row.dragMoved.connect(self.reorder.move)
-        row.dragFinished.connect(self.reorder.finish)
+        row.dragStarted.connect(self._drag_started)
+        row.dragMoved.connect(self._drag_moved)
+        row.dragFinished.connect(self._drag_finished)
+        row.linkClicked.connect(lambda r: self.raise_panel(r.item))
         row.holdStarted.connect(lambda _row: self.reorder.prepare())
         if index is None:
             index = len(self.rows)
@@ -683,12 +706,15 @@ class NoteWindow(GlassWindow):
                 row.refresh()
         self._record.stop()
         self.history.reset(State.of(self.note))
+        if item.id in self.panels:
+            self.panels[item.id].sync_item()
 
     def forget_item(self, item: Item) -> None:
         """Fades out the row of an item that was deleted from outside (already gone from the note)."""
         for row in self.rows:
             if row.item is item:
                 self.rows.remove(row)
+                self._drop_panel(item)
                 motion.fade_out(row)  # Deletes the widget when done.
                 self.hint.setVisible(not self.rows)
                 self.history.reset(State.of(self.note))
@@ -705,6 +731,7 @@ class NoteWindow(GlassWindow):
         idx = self.rows.index(row)
         self.rows.pop(idx)
         self.note.items.remove(row.item)
+        self._drop_panel(row.item)
         if deleted:
             motion.fade_out(row)  # Deletes the widget when done.
         else:
@@ -734,6 +761,138 @@ class NoteWindow(GlassWindow):
         """Deletes row's item and offers to undo it."""
         self._step_tag = "delete"
         self._remove_row(row, deleted=True)
+
+    # --- Item panels ---------------------------------------------------------
+    def _drag_started(self, row: ItemRow, pointer: QPoint) -> None:
+        """Starts dragging row with the pointer at global pointer."""
+        self._drag_grab = pointer - row.mapToGlobal(QPoint(0, 0))
+        self.reorder.start(self.rows, row, pointer)
+
+    def _drag_moved(self, pointer: QPoint) -> None:
+        """Moves the dragged row, or a panel just torn off; tears the row off outside the note."""
+        if self._tear is not None:
+            self._tear.setGeometry(QRect(pointer - self._tear_grab, self._tear.size()))
+            return
+        row = self.reorder.dragged()
+        outside = not self.geometry().adjusted(-TEAR_OUT, -TEAR_OUT, TEAR_OUT, TEAR_OUT).contains(pointer)
+        if row is not None and outside and not row.linked and not self.KEEPS_EMPTY:
+            self._tear_off(row, pointer)
+        else:
+            self.reorder.move(pointer)
+
+    def _drag_finished(self) -> None:
+        """Drops the dragged row, or leaves a torn-off panel where it is."""
+        if self._tear is not None:
+            self._tear.activateWindow()
+            self._tear = None
+            return
+        self.reorder.finish()
+
+    def _tear_off(self, row: ItemRow, pointer: QPoint) -> None:
+        """Opens row's item in a panel under the pointer, which it follows until the release.
+
+        The panel takes the note's width and the item's height, and holds the item where the
+        pointer held the row; the row settles back into its place as a link.
+        """
+        grab, height = self._drag_grab, row.height()
+        self.reorder.finish()
+        row.item.panel = [0, 0, self.width(), self.height()]
+        panel = self._open_panel(row.item)
+        margins = panel.content_lay.contentsMargins()
+        panel.body.layout().setGeometry(panel.rect())  # Laid out now: it is not shown yet.
+        chrome = panel.height() - panel.scroll.height() + margins.top() + margins.bottom()
+        tallest = max(self.height(), 2 * MIN_SIZE.height())
+        panel.resize(self.width(), max(MIN_SIZE.height(), min(chrome + height, tallest)))
+        panel.body.layout().setGeometry(panel.rect())
+        at = pointer - grab - panel.scroll.mapTo(panel, QPoint(margins.left(), margins.top()))
+        panel.setGeometry(QRect(at, panel.size()))
+        self._tear, self._tear_grab = panel, pointer - at
+        row.set_linked(True)
+        panel.show_animated()
+        panel.bring_to_front()
+        self.changed.emit()
+
+    def open_panels(self) -> None:
+        """Opens the panels of the items that were open in one, where they were."""
+        for row in self.rows:
+            if row.item.panel is not None and row.item.id not in self.panels:
+                panel = self._open_panel(row.item)
+                self.keep_on_screen(panel.note)
+                panel.setGeometry(panel.note.x, panel.note.y, panel.note.w, panel.note.h)
+                row.set_linked(True, animate=False)
+                panel.show_animated()
+
+    def _open_panel(self, item: Item) -> ItemPanel:
+        """Creates the panel of item, not shown yet, at the geometry in item.panel."""
+        from .item_panel import ItemPanel  # Imported here: an item panel is a kind of note window.
+
+        panel = ItemPanel(self, item)
+        panel.setWindowIcon(self.windowIcon())
+        panel.changed.connect(self._panel_changed)
+        panel.mergeRequested.connect(self.merge_panel)
+        panel.searchJump.connect(self.searchJump)
+        self.panels[item.id] = panel
+        return panel
+
+    def raise_panel(self, item: Item) -> None:
+        """Brings the panel of item to the front, back on screen if needed, and flashes it."""
+        panel = self.panels.get(item.id)
+        if panel is None:
+            return
+        note = panel.note
+        before = (note.x, note.y, note.w, note.h)
+        self.keep_on_screen(note)
+        if (note.x, note.y, note.w, note.h) != before:
+            panel.setGeometry(note.x, note.y, note.w, note.h)
+        panel.bring_to_front()
+        panel.activateWindow()
+        panel.flash()
+
+    def merge_panel(self, panel: ItemPanel) -> None:
+        """Closes an item's panel and shows the item in the note again."""
+        panel.item.panel = None
+        self._drop_panel(panel.item)
+        for row in self.rows:
+            if row.item is panel.item:
+                row.set_linked(False)
+        self.changed.emit()
+
+    def close_panels(self) -> None:
+        """Closes every panel of the note, e.g. as the note is deleted; the items keep their place."""
+        for item_id in list(self.panels):
+            panel = self.panels.pop(item_id)
+            self._close_panel(panel)
+
+    def _drop_panel(self, item: Item) -> None:
+        """Closes the panel of item, if it has one."""
+        panel = self.panels.pop(item.id, None)
+        if panel is not None:
+            self._close_panel(panel)
+
+    def _close_panel(self, panel: ItemPanel) -> None:
+        """Fades a panel out and deletes it."""
+        if self._tear is panel:
+            self._tear = None
+        if panel.isVisible():
+            motion.Ghost.from_screen(panel, WINDOW_RADIUS)
+        panel.close()
+        panel.deleteLater()
+
+    def _sync_panels(self) -> None:
+        """Shows changes made in the note (a tick, an undo) in the items' panels."""
+        for panel in self.panels.values():
+            panel.sync_item()
+
+    def _panel_changed(self) -> None:
+        """Takes in a change made in a panel: the link shows it and it is saved."""
+        self.note.updated = now_iso()
+        for row in self.rows:
+            if row.linked:
+                if row.editor.toPlainText() != row.item.text:
+                    row.editor.setPlainText(row.item.text)
+                row.refresh()
+        self.history.reset(State.of(self.note))
+        self.changed.emit()
 
     # --- Undo ----------------------------------------------------------------
     def _record_step(self) -> None:
@@ -774,6 +933,7 @@ class NoteWindow(GlassWindow):
             s = wanted.get(row.item.id)
             if s is None or s.type != row.item.type:  # Gone; or a new kind, which needs a new row.
                 self.rows.remove(row)
+                self._drop_panel(row.item)
                 motion.collapse_out(row)
         for index, s in enumerate(state.items):
             row = next((r for r in self.rows if r.item.id == s.id), None)
@@ -798,11 +958,12 @@ class NoteWindow(GlassWindow):
         self.note.items = [r.item for r in self.rows]
         if self.title_edit.toPlainText() != state.title:
             self.title_edit.setPlainText(state.title)
-            motion.fold(self.title_box, self.editing or bool(state.title.strip()), motion.MODE_MS)
+            motion.fold(self.title_box, self._shows_title(self.editing, state.title), motion.MODE_MS)
         self.note.title = state.title
         self.hint.setVisible(not self.rows)
         self._applying = False
         self.note.updated = now_iso()
+        self._sync_panels()
         self.changed.emit()
         self._show_change(before, state)
 
@@ -893,6 +1054,8 @@ class NoteWindow(GlassWindow):
         Tab on the last item adds one unless it is empty; Shift+Tab on the first goes to the title.
         """
         idx = self.rows.index(row) + (1 if forward else -1)
+        while 0 <= idx < len(self.rows) and self.rows[idx].linked:
+            idx += 1 if forward else -1
         if 0 <= idx < len(self.rows):
             self.rows[idx].focus_editor(at_end=not forward)
             self.scroll_indicator.ensure_visible(self.rows[idx])
@@ -945,6 +1108,11 @@ class NoteWindow(GlassWindow):
         else:
             self.add_item("text")
 
+    @staticmethod
+    def _shows_title(editing: bool, title: str) -> bool:
+        """Returns whether the title shows: always while editing, else only when filled in."""
+        return editing or bool(title.strip())
+
     def _edit_title(self) -> None:
         self.set_editing(True)
         self.title_edit.setFocus()
@@ -959,13 +1127,13 @@ class NoteWindow(GlassWindow):
         if not editing:
             self._show_undo(False)
         self.reorder.finish(animate=False)  # A held row drops at once, before empty rows go.
-        if not editing:
-            for row in [row for row in self.rows if not row.item.text.strip()]:
+        if not editing and not self.KEEPS_EMPTY:
+            for row in [row for row in self.rows if not row.item.text.strip() and not row.linked]:
                 self._remove_row(row)
         for row in self.rows:
             row.set_editing(editing)
         self.title_edit.setReadOnly(not editing)
-        motion.fold(self.title_box, editing or bool(self.note.title.strip()), motion.MODE_MS)
+        motion.fold(self.title_box, self._shows_title(editing, self.note.title), motion.MODE_MS)
         self.hint.setVisible(not self.rows)
         self._ease_mode(1.0 if editing else 0.0)
         if not editing and self.focusWidget():
@@ -1005,8 +1173,7 @@ class NoteWindow(GlassWindow):
         cross, rise = QEasingCurve(QEasingCurve.InOutCubic), QEasingCurve(QEasingCurve.OutCubic)
         self.mode_slot.set_level(cross.valueForProgress(level))
         share = 1.0 - 2 * self.MODE_STAGGER  # Each add button's part of the switch.
-        buttons = (self.btn_text, self.btn_todo, self.btn_reminder)
-        for i, (button, fx) in enumerate(zip(buttons, self._add_fx)):
+        for i, (button, fx) in enumerate(zip(self._add_buttons, self._add_fx)):
             # From the left when entering; the reverse when leaving, as the level runs back.
             local = min(1.0, max(0.0, (level - i * self.MODE_STAGGER) / share))
             v = rise.valueForProgress(local)
@@ -1028,12 +1195,15 @@ class NoteWindow(GlassWindow):
         for row in self.rows:
             if row.item.type == "reminder":
                 row.refresh(now)
+        for panel in self.panels.values():
+            panel.refresh_reminders(now)
 
     def _touch(self) -> None:
         """Stamps the note as updated, emits changed and records the change for undo."""
         if self._applying:
             return
         self.note.updated = now_iso()
+        self._sync_panels()
         self.changed.emit()
         self._record.start()
         if self.searching():
@@ -1250,6 +1420,8 @@ class NoteWindow(GlassWindow):
         self.note.tint = tint
         self._fade_glow()
         self._sync_top_bar()
+        for panel in self.panels.values():
+            panel.set_tint(tint)
         self._touch()
 
     def _pick_custom(self) -> None:
@@ -1330,6 +1502,8 @@ class NoteWindow(GlassWindow):
             row.set_text_scale(scale)
         self._scale_hint()
         self._update_placeholder()
+        for panel in self.panels.values():
+            panel.set_text_scale(scale)
 
     def _scale_hint(self) -> None:
         """Sizes the empty-note hint's font to the body size times the text scale."""
@@ -1349,11 +1523,17 @@ class NoteWindow(GlassWindow):
 
     def toggle_pin(self) -> None:
         """Toggles whether the note stays on top of other windows."""
-        self.note.pinned = not self.note.pinned
-        self.overrideWindowFlags(self._window_flags())
-        win_effects.set_topmost(int(self.winId()), self.note.pinned)
-        self.update_pin_mark()
+        self.set_pinned(not self.note.pinned)
+        for panel in self.panels.values():
+            panel.set_pinned(self.note.pinned)
         self._touch()
+
+    def set_pinned(self, pinned: bool) -> None:
+        """Keeps the window on top of other windows, or not."""
+        self.note.pinned = pinned
+        self.overrideWindowFlags(self._window_flags())
+        win_effects.set_topmost(int(self.winId()), pinned)
+        self.update_pin_mark()
 
     def update_pin_mark(self) -> None:
         """Fades the pin mark in or out: it shows while the note stays on top."""

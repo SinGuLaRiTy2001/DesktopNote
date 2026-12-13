@@ -30,6 +30,7 @@ line lets scripts and AI agents add to your notes too.
 - Optional note titles, and items you reorder by click-and-hold, then drag.
 - Undo and redo for every change in a note, keyboard shortcuts, and text selection across items.
 - Markdown styling in items.
+- Drag an item out of its note to open it in a panel of its own.
 - Find text in a note or in all notes.
 - Colour tags, from a set of preset colours or any custom colour, so notes are easy to tell apart.
 - Keep on Top for notes that should stay above other windows.
@@ -138,6 +139,10 @@ and previous item; `Tab` on the last item adds one. `Ctrl+Enter` adds an item be
 `~~strike~~`, `` `code` `` and `[links](https://...)`; text items also take `#` headings, `-` and
 `1.` lists, `>` quotes and ```` ``` ```` code blocks. `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K`
 format the selection. Click a link to open it, or `Ctrl`+click while editing.
+
+**Item panels.** Hold an item and drag it out of the note to open it in a panel of its own. The note
+shows the item's first line as a link to the panel; click it to bring the panel to the front. The
+button at the bottom right of the panel merges the item back into the note.
 
 **Find.** `Ctrl+F` finds text in the note; `Enter` and `Shift+Enter` go to the next and previous
 match. The button next to the arrows switches to all notes, listing every match above the bar;

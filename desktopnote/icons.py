@@ -65,6 +65,15 @@ _PATHS: dict[str, str] = {
         f'<path {_STROKE} d="M4 15.5V6a2.5 2.5 0 0 1 2.5-2.5h9M10.5 11.5h6M10.5 15.5h4"/>'
     ),
     "search": f'<circle {_STROKE} cx="10.5" cy="10.5" r="6"/><path {_STROKE} d="M15 15l5 5"/>',
+    # An item in its own panel, and merging it back: the same box, the arrow leaving or entering.
+    "panel_open": (
+        f'<path {_STROKE} d="M10.5 5.5H7A2.5 2.5 0 0 0 4.5 8v9A2.5 2.5 0 0 0 7 19.5h9a2.5 2.5 0 0 0 2.5-2.5v-3.5"/>'
+        f'<path {_STROKE} d="M14 4.5h5.5V10M19.5 4.5L11.5 12.5"/>'
+    ),
+    "panel_merge": (
+        f'<path {_STROKE} d="M10.5 5.5H7A2.5 2.5 0 0 0 4.5 8v9A2.5 2.5 0 0 0 7 19.5h9a2.5 2.5 0 0 0 2.5-2.5v-3.5"/>'
+        f'<path {_STROKE} d="M11.5 7v5.5H17M19.5 4.5L11.5 12.5"/>'
+    ),
     "settings": (
         f'<path {_STROKE} d="M4 7.5h8.5M16.5 7.5H20M4 16.5h3.5M11.5 16.5H20"/>'
         f'<circle {_STROKE} cx="14.5" cy="7.5" r="2"/><circle {_STROKE} cx="9.5" cy="16.5" r="2"/>'

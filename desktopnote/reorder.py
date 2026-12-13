@@ -82,6 +82,10 @@ class RowReorder(QObject):
         """Returns whether a drag (or its drop) is in progress."""
         return self._row is not None
 
+    def dragged(self) -> ItemRow | None:
+        """Returns the row being dragged, or None (also while it drops)."""
+        return None if self._dropping else self._row
+
     def start(self, rows: list[ItemRow], row: ItemRow, pointer: QPoint) -> None:
         """Starts dragging ``row``, one of ``rows``, with the pointer at global ``pointer``."""
         if self._row is not None or row not in rows:

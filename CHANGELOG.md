@@ -11,6 +11,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   items take headings, lists, quotes and code blocks; every item takes bold, italic, strike, code
   and links. `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection, and `Enter`
   continues a list. A click opens a link (`Ctrl`+click while editing).
+- Item panels: hold an item and drag it out of its note to open it in a panel of its own, with the
+  note's look, scrolling, search and undo. The note shows a link to the panel in the item's place;
+  **Merge Back** closes the panel. Panels reopen where they were.
 
 ## [1.0.0] - 2026-12-12
 

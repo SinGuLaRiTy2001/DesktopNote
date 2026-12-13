@@ -734,11 +734,44 @@ class _LiftShadow(QWidget):
         p.drawPixmap(0, 0, self._pm)
 
 
+class _LinkLine(QWidget):
+    """An item's first line, in the note, while the item is open in its own panel.
+
+    The line sits where the editor's first line would, so the row keeps its look; presses go
+    through to the row.
+    """
+
+    def __init__(self, row: "ItemRow"):
+        super().__init__(row)
+        self._row = row
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def sizeHint(self) -> QSize:
+        return QSize(40, self._row.line_height)
+
+    def paintEvent(self, _):
+        row = self._row
+        item = row.item
+        text = next((line.strip() for line in markdown.plain(item.text).splitlines() if line.strip()), "")
+        dim = not text or (item.done and item.type != "text")
+        font = row.editor.font()
+        metrics = QFontMetricsF(font)
+        p = QPainter(self)
+        p.setFont(font)
+        p.setPen(css_color(row.theme.tertiary if dim else row.theme.text))
+        shown = metrics.elidedText(text or tr("item." + item.type), Qt.ElideRight, self.width() - 2 * DOC_MARGIN)
+        p.drawText(QPointF(DOC_MARGIN, DOC_MARGIN + metrics.ascent()), shown)
+
+
 class ItemRow(QWidget):
     """One content item (text, todo or reminder) inside a note.
 
     Hovering eases in a soft rounded highlight; in edit mode the delete button fades in and out
     with it. Holding the delete button deletes the item (see HoldDeleteButton).
+
+    While the item is open in its own panel, the row is a link to it: its first line and the
+    panel icon (set_linked).
 
     A press on the text or background held still for HOLD_MS lifts the row, in either mode, and
     emits the drag signals; the note then moves it (see reorder.RowReorder). From HINT_MS on, a
@@ -756,6 +789,11 @@ class ItemRow(QWidget):
         due_btn: The due-time button for reminders, or None for other types.
         del_btn: The delete button, shown only while editing and hovered.
         hover_held: Returns whether the highlight stays as it is while rows move under the cursor.
+        highlight: Whether the row shows the hover highlight.
+        liftable: Whether a held press lifts the row for a drag.
+        deletable: Whether the delete button shows while editing.
+        linked: Whether the row is a link to the item's own panel.
+        line_height: The height of one line of the editor.
 
     Signals:
         changed: Emitted when the item's text, done state or due time changes.
@@ -773,6 +811,7 @@ class ItemRow(QWidget):
         dragFinished: Emitted when the dragged row is released.
         holdStarted: Emitted with the row when a press has been held long enough to show the
             build-up, before anything has changed on screen.
+        linkClicked: Emitted with the row when it is clicked while it is a link.
     """
 
     PAD_X = 4  # Room for the highlight left and right of the content.
@@ -785,6 +824,7 @@ class ItemRow(QWidget):
     SHADOW_BLUR, SHADOW_DY = 14, 2  # The shadow's softness and offset; its strength grows as the row rises.
     SHADOW_ALPHA = {False: 0.07, True: 0.17}  # By theme.dark: light glass needs a fainter one.
     DEL_ICON = 15  # The ×'s icon size.
+    LINK_ICON = 16  # The panel icon of a link; even, so it sits on whole pixels in the ×'s place.
     RADIUS = CONTROL_RADIUS
     HOVER_STRENGTH = 0.6  # Fraction of theme.hover: softer than a button, whose hover stacks on top.
 
@@ -801,6 +841,7 @@ class ItemRow(QWidget):
     dragMoved = Signal(QPoint)
     dragFinished = Signal()
     holdStarted = Signal(object)
+    linkClicked = Signal(object)
 
     def __init__(self, item: Item, theme: Theme, soon_minutes: int, parent=None):
         super().__init__(parent)
@@ -828,6 +869,12 @@ class ItemRow(QWidget):
         self._hint.timeout.connect(self._show_hold)
         self._shadow: _LiftShadow | None = None  # Only while lifted for a drag.
         self._backdrop: QPixmap | None = None  # Frosted view of what lies beneath, while lifted.
+        self.highlight = True
+        self.liftable = True
+        self.deletable = True
+        self.linked = False
+        self.line_height = 0
+        self._click: QPoint | None = None  # Global position of a left press on a link.
 
         row = QHBoxLayout(self)
         row.setSpacing(4)
@@ -856,6 +903,9 @@ class ItemRow(QWidget):
         self.editor.escapePressed.connect(self.finishEditing)
         self.editor.viewport().installEventFilter(self)  # A press on the text may become a drag.
         col.addWidget(self.editor)
+        self.link = _LinkLine(self)
+        self.link.hide()
+        col.addWidget(self.link)
 
         self.due_btn: QToolButton | None = None
         if item.type == "reminder":
@@ -896,6 +946,7 @@ class ItemRow(QWidget):
         """Updates the placeholder, tooltips and due label for the current language."""
         self.editor.setPlaceholderText(tr("item." + self.item.type))
         self.del_btn.setToolTip(tr("item.delete"))
+        self.setToolTip(tr("item.show_panel") if self.linked else "")
         self.refresh()
 
     def apply_theme(self, theme: Theme) -> None:
@@ -930,6 +981,37 @@ class ItemRow(QWidget):
             self._shadow = _LiftShadow(self)
             self._sync_shadow()
         self._ease("_lift", 1.0 if lifted else 0.0, self.RISE_MS if lifted else self.SETTLE_MS)
+
+    def set_linked(self, linked: bool, animate: bool = True) -> None:
+        """Shows the row as a link to the item's own panel, or as the item again.
+
+        A link shows the first line of the text and the panel icon; the lead stays, the due time
+        and the editor go. The row eases to its new height.
+        """
+        if linked == self.linked:
+            return
+        self.linked = linked
+        start = self.height()
+        if linked:
+            self.editor.clearFocus()
+        self.editor.setVisible(not linked)
+        self.editor.setFocusPolicy(Qt.NoFocus if linked else Qt.StrongFocus)
+        if self.due_btn is not None:
+            self.due_btn.setVisible(not linked)
+        self.link.setVisible(linked)
+        self._rest_row_cursor()
+        self.retranslate()
+        self._sync_delete()
+        self.update()
+        if animate and self.isVisible():
+            motion.ease_height(self, start)
+
+    def _rest_row_cursor(self) -> None:
+        """Shows the pointing hand over a link, else the default cursor."""
+        if self.linked:
+            self.setCursor(Qt.PointingHandCursor)
+        else:
+            self.unsetCursor()
 
     def set_backdrop(self, pm: QPixmap | None) -> None:
         """Sets the blurred view of what lies beneath the row, shown while it is lifted."""
@@ -967,7 +1049,7 @@ class ItemRow(QWidget):
         """
         if self._deleted:  # It fades with the row.
             return
-        level = self._visible_level()
+        level = self._visible_level() if self.deletable and not self.linked else 0.0
         self.del_btn.opacity = level
         self.del_btn.setVisible(level > 0.0)
         self.del_btn.update()
@@ -1025,6 +1107,8 @@ class ItemRow(QWidget):
                 self._due_icon_px += 1
             self.due_btn.setIconSize(QSize(self._due_icon_px, self._due_icon_px))
         top, height = self._padding(font)
+        self.line_height = height - top - self.PAD_BOTTOM
+        self.link.updateGeometry()
         left = self.PAD_X if self.lead is None else self.LEAD_INSET
         bottom = self.PAD_BOTTOM if self.due_btn is None else self.LEAD_INSET  # The date's box keeps clear too.
         self._row_layout.setContentsMargins(left, top, self.PAD_X, bottom)
@@ -1060,7 +1144,12 @@ class ItemRow(QWidget):
         self.lead.setStyleSheet(f"QToolButton{{padding:0;border-radius:{math.floor(radius)}px;}}")
 
     def focus_editor(self, at_end: bool = True) -> None:
-        """Focuses the editor, moving the cursor to the end of the text, or else to its start."""
+        """Focuses the editor, moving the cursor to the end of the text, or else to its start.
+
+        A link has no editor to focus.
+        """
+        if self.linked:
+            return
         self.editor.setFocus()
         cursor = self.editor.textCursor()
         cursor.movePosition(cursor.MoveOperation.End if at_end else cursor.MoveOperation.Start)
@@ -1076,6 +1165,7 @@ class ItemRow(QWidget):
         item = self.item
         dim = item.done and item.type != "text"
         self.editor.set_struck(dim, self._animate_lead)
+        self.link.update()
         if bool(self.editor.property("dim")) != dim:  # Restyled from note_qss, only on change.
             self.editor.setProperty("dim", dim)
             self.editor.style().unpolish(self.editor)
@@ -1211,6 +1301,8 @@ class ItemRow(QWidget):
     def _pressed(self, e) -> None:
         """Arms the hold, and its build-up, on a left press (in either mode)."""
         if e.button() == Qt.LeftButton:
+            self._click = e.globalPosition().toPoint() if self.linked else None
+        if e.button() == Qt.LeftButton and self.liftable:
             self._press = e.globalPosition().toPoint()
             self._hold.start()
             self._hint.start()
@@ -1242,12 +1334,17 @@ class ItemRow(QWidget):
         """Drops a dragged row or forgets a pending hold; True if consumed."""
         if e.button() != Qt.LeftButton:
             return False
+        click, self._click = self._click, None
         if not self._dragging:
             self._cancel_hold()
+            near = click is not None and ((e.globalPosition().toPoint() - click).manhattanLength()
+                                          <= QApplication.startDragDistance())
+            if near and self.linked and self.rect().contains(e.position().toPoint()):
+                self.linkClicked.emit(self)
             return False
         self._press = None
         self._dragging = False
-        self.unsetCursor()
+        self._rest_row_cursor()
         self.editor.viewport().setCursor(Qt.IBeamCursor if self.editing else Qt.ArrowCursor)
         self.dragFinished.emit()
         return True
@@ -1288,8 +1385,11 @@ class ItemRow(QWidget):
             super().mouseReleaseEvent(e)
 
     def paintEvent(self, _):
-        """Paints the hover highlight, or the frosted pane while the row is held or dragged."""
-        if self._hover <= 0.0 and self._lift <= 0.0:
+        """Paints the hover highlight, or the frosted pane while the row is held or dragged.
+
+        A link gets the panel icon in the delete button's place.
+        """
+        if self._hover <= 0.0 and self._lift <= 0.0 and not self.linked:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -1310,9 +1410,14 @@ class ItemRow(QWidget):
             tint.setAlphaF(LIFTED_ALPHA * self._lift)
             p.fillPath(path, tint)
         # The highlight gives way to the frosted pane as the row lifts.
-        strength = self.HOVER_STRENGTH * self._hover * (1.0 - self._lift)
+        strength = self.HOVER_STRENGTH * self._hover * (1.0 - self._lift) * self.highlight
         if strength > 0.0:
             color = css_color(self.theme.hover)
             color.setAlphaF(color.alphaF() * strength)
             p.setBrush(color)
             p.drawRoundedRect(rect, self.RADIUS, self.RADIUS)
+        if self.linked:
+            size = self.LINK_ICON
+            centre = QRectF(self.del_btn.geometry()).center()
+            p.drawPixmap(QPointF(centre.x() - size / 2, centre.y() - size / 2),
+                         icons.pixmap("panel_open", self.theme.secondary, size))

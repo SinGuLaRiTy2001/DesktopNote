@@ -425,6 +425,20 @@ def expand_in(w: QWidget, duration: int = ITEM_IN_MS, on_done=None) -> None:
     _run_item_tween(w, Tween(w, duration, step, done))
 
 
+def ease_height(w: QWidget, start: int, duration: int = ITEM_IN_MS) -> None:
+    """Eases a layout widget from height ``start`` to its natural height, after its content changed."""
+
+    def step(v: float) -> None:
+        w.setFixedHeight(round(start + (w.sizeHint().height() - start) * v))
+
+    def done() -> None:
+        w.setMinimumHeight(0)
+        w.setMaximumHeight(QWIDGETSIZE_MAX)
+
+    step(0.0)
+    _run_item_tween(w, Tween(w, duration, step, done))
+
+
 def _run_item_tween(w: QWidget, tween: Tween) -> None:
     """Runs one row animation at a time: a row removed while still expanding switches over."""
     old = getattr(w, "_item_tween", None)

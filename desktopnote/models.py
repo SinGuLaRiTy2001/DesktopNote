@@ -107,6 +107,7 @@ class Item:
         done: Whether a to-do or reminder is completed.
         due: Reminders only: the due time as a local ISO string, e.g. "2026-10-21T18:00:00".
         notified: Whether the overdue notification for a reminder has already been shown.
+        panel: The geometry [x, y, w, h] of the item's own panel while it is open in one, else None.
         id: Unique identifier of the item.
         extra: Keys this version does not know, written back unchanged.
     """
@@ -116,6 +117,7 @@ class Item:
     done: bool = False
     due: str | None = None
     notified: bool = False
+    panel: list[int] | None = None
     id: str = field(default_factory=new_id)
     extra: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -137,6 +139,10 @@ class Item:
     def from_dict(cls, d: dict) -> "Item":
         """Builds an item from a serialised dict, keeping unknown keys in ``extra``."""
         known, extra = _split(cls, d)
+        panel = known.get("panel")
+        if panel is not None and (len(panel) != 4 or not all(type(v) is int for v in panel)):
+            log.warning("Ignored the invalid Item.panel value %r", panel)
+            del known["panel"]
         return cls(**known, extra=extra)
 
 

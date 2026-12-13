@@ -89,6 +89,8 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "item.todo": ("待办事项", "To-do"),
     "item.reminder": ("提醒事项", "Reminder"),
     "item.delete": ("按住以删除此项", "Hold to Delete Item"),
+    "item.show_panel": ("显示面板", "Show Panel"),
+    "panel.merge": ("合并回记事板", "Merge Back into Note"),
     "item.deleted": ("已删除", "Deleted"),
     "item.undo": ("撤销", "Undo"),
     "search.placeholder": ("查找", "Find"),
