@@ -18,6 +18,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import (
+    QAbstractTextDocumentLayout,
     QColor,
     QCursor,
     QDesktopServices,
@@ -27,6 +28,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QIcon,
     QImage,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPalette,
@@ -40,6 +42,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QHBoxLayout,
+    QLayout,
     QSizePolicy,
     QSpacerItem,
     QTextEdit,
@@ -55,6 +58,8 @@ from .models import Item
 from .theme import BODY_PT, CONTROL_RADIUS, DUE_PT, FIELD_RADIUS, LIFTED_ALPHA, TITLE_PT, Theme, css_color
 
 DOC_MARGIN = 2  # Px between an item editor's edge and its text.
+MAX_LINES = 5  # Lines an item shows in a note while it is not edited, unless expanded.
+FADE_LINES = 1.2  # The cut-off text fades out over this many lines.
 
 
 
@@ -109,6 +114,12 @@ class AutoTextEdit(QTextEdit):
         escapePressed: Emitted when Escape is pressed.
         editRequested: Emitted on a double click while read-only.
         menuRequested: Emitted with the editor and the global position on a right-click.
+        focusLost: Emitted when the focus leaves for another widget or window, not for a menu.
+
+    Attributes:
+        max_lines: Lines shown while read-only, unless expanded; 0 shows all (see set_max_lines).
+        expanded: Whether the text shows in full despite max_lines.
+        clamped: Whether the text is cut off at max_lines and fades out.
     """
 
     textEdited = Signal(str)
@@ -119,6 +130,7 @@ class AutoTextEdit(QTextEdit):
     escapePressed = Signal()
     editRequested = Signal()
     menuRequested = Signal(object, QPoint)
+    focusLost = Signal()
 
     def contextMenuEvent(self, e):
         self.menuRequested.emit(self, e.globalPos())
@@ -126,6 +138,9 @@ class AutoTextEdit(QTextEdit):
     def __init__(self, text: str = "", placeholder: str = "", submit_on_enter: bool = False, parent=None):
         super().__init__(parent)
         self.submit_on_enter = submit_on_enter
+        self.max_lines = 0
+        self.expanded = False
+        self.clamped = False
         self.setAcceptRichText(False)
         self.setFrameShape(QFrame.NoFrame)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -141,6 +156,7 @@ class AutoTextEdit(QTextEdit):
         self.setPlainText(text)
         self.document().documentLayout().documentSizeChanged.connect(self._fit_height)
         self.textChanged.connect(lambda: self.textEdited.emit(self.toPlainText()))
+        self.verticalScrollBar().valueChanged.connect(self._hold_top)
         self._struck = 0.0  # How much of the strike line is drawn, 0..1 along the text.
         self._strike_tween: motion.Tween | None = None
         self._markdown: md_edit.MarkdownHighlighter | None = None
@@ -168,6 +184,8 @@ class AutoTextEdit(QTextEdit):
     def focusOutEvent(self, e):
         super().focusOutEvent(e)
         self._reveal_marks()
+        if e.reason() != Qt.PopupFocusReason:
+            self.focusLost.emit()
 
     def set_markdown_colors(self, mark: QColor, quote: QColor, dark: bool = False) -> None:
         """Sets the colour of Markdown marks and of quoted text, and whether code takes dark colours."""
@@ -256,7 +274,10 @@ class AutoTextEdit(QTextEdit):
         return blocks
 
     def paintEvent(self, e):
-        super().paintEvent(e)
+        if self.clamped:
+            self._paint_faded()
+        else:
+            super().paintEvent(e)
         if self._struck <= 0.0:
             return
         segments = self._strike_segments()
@@ -273,13 +294,95 @@ class AutoTextEdit(QTextEdit):
             left -= drawn
         p.end()
 
+    def set_max_lines(self, lines: int) -> None:
+        """Sets how many lines show while read-only and not expanded; 0 shows all."""
+        self.max_lines = lines
+        self._fit_height()
+
+    def set_expanded(self, expanded: bool) -> None:
+        """Shows the text in full despite max_lines, or cuts it off again."""
+        self.expanded = expanded
+        self._fit_height()
+
+    def _limit(self) -> int | None:
+        """Returns the height that shows max_lines lines, or None if the text shows in full."""
+        if not self.max_lines or self.expanded or not self.isReadOnly():
+            return None
+        doc = self.document()
+        layout = doc.documentLayout()
+        line_h = self.fontMetrics().lineSpacing()
+        count = 0
+        block = doc.begin()
+        while block.isValid():
+            top = layout.blockBoundingRect(block).top()
+            lines = block.layout()
+            for i in range(lines.lineCount()):
+                line = lines.lineAt(i)
+                if line.height() >= line_h / 2:  # Hidden fence lines are room, not lines.
+                    count += 1
+                if count == self.max_lines:
+                    bottom = top + line.y() + line.height()
+                    if doc.size().height() - doc.documentMargin() - bottom < line_h / 2:
+                        return None  # Nothing but room is left below.
+                    return math.ceil(bottom + doc.documentMargin()) + 2
+            block = block.next()
+        return None
+
     def _fit_height(self, *_):
-        """Sets a fixed height that fits the document, at least one line tall."""
+        """Sets a fixed height that fits the document, at least one line tall, cut off at max_lines."""
         doc_h = self.document().size().height()
         line_h = self.fontMetrics().lineSpacing() + 2 * self.document().documentMargin()
         h = math.ceil(max(doc_h, line_h)) + 2
+        limit = self._limit()
+        self.clamped = limit is not None and limit < h
+        if self.clamped:
+            h = limit
         if h != self.height():
             self.setFixedHeight(h)
+        if self.clamped:
+            self.verticalScrollBar().setValue(0)
+
+    def fade_span(self) -> float:
+        """Returns how far above its bottom edge cut-off text starts to fade out, in px."""
+        return self.fontMetrics().lineSpacing() * FADE_LINES
+
+    def _paint_faded(self) -> None:
+        """Paints the text fading out towards the bottom edge, at full resolution."""
+        view = self.viewport()
+        dpr = view.devicePixelRatioF()
+        image = QImage(view.size() * dpr, QImage.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(dpr)
+        image.fill(Qt.transparent)
+        p = QPainter(image)
+        context = QAbstractTextDocumentLayout.PaintContext()
+        context.palette = self.palette()
+        context.clip = QRectF(view.rect())
+        marks = []
+        for extra in self.extraSelections():
+            mark = QAbstractTextDocumentLayout.Selection()
+            mark.cursor, mark.format = extra.cursor, extra.format
+            marks.append(mark)
+        if self.textCursor().hasSelection():
+            mark = QAbstractTextDocumentLayout.Selection()
+            mark.cursor = self.textCursor()
+            mark.format.setBackground(self.palette().highlight())
+            mark.format.setForeground(self.palette().highlightedText())
+            marks.append(mark)
+        context.selections = marks
+        self.document().documentLayout().draw(p, context)
+        height = view.height()
+        mask = QLinearGradient(0, height - self.fade_span(), 0, height)
+        mask.setColorAt(0.0, Qt.black)
+        mask.setColorAt(1.0, Qt.transparent)
+        p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+        p.fillRect(view.rect(), mask)
+        p.end()
+        QPainter(view).drawImage(0, 0, image)
+
+    def _hold_top(self, value: int) -> None:
+        """Keeps cut-off text at its start: a click or a selection must not scroll it."""
+        if value and self.clamped:
+            self.verticalScrollBar().setValue(0)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -301,6 +404,7 @@ class AutoTextEdit(QTextEdit):
         super().setReadOnly(ro)
         self.viewport().setCursor(self._rest_cursor())
         self._reveal_marks()
+        self._fit_height()
         if ro:
             self.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
 
@@ -793,7 +897,8 @@ class ItemRow(QWidget):
     with it. Holding the delete button deletes the item (see HoldDeleteButton).
 
     While the item is open in its own panel, the row is a link to it: its first line and the
-    panel icon (set_linked).
+    panel icon (set_linked). A long item shows its first MAX_LINES lines while not edited; a click
+    shows the rest until the focus moves on (set_expanded).
 
     A press on the text or background held still for HOLD_MS lifts the row, in either mode, and
     emits the drag signals; the note then moves it (see reorder.RowReorder). From HINT_MS on, a
@@ -897,7 +1002,7 @@ class ItemRow(QWidget):
         self.deletable = True
         self.linked = False
         self.line_height = 0
-        self._click: QPoint | None = None  # Global position of a left press on a link.
+        self._click: QPoint | None = None  # Global position of the last left press, to tell clicks.
 
         row = QHBoxLayout(self)
         row.setSpacing(4)
@@ -917,6 +1022,8 @@ class ItemRow(QWidget):
         col.setSpacing(0)
         self.editor = AutoTextEdit(item.text, "", submit_on_enter=item.type != "text", parent=self)
         self.editor.enable_markdown(full=item.type == "text")
+        self.editor.set_max_lines(MAX_LINES)
+        self.editor.focusLost.connect(lambda: self.set_expanded(False))
         # The row paints the code blocks' boxes behind the editor.
         self.editor.document().contentsChanged.connect(self.update)
         self.editor.document().documentLayout().documentSizeChanged.connect(self.update)
@@ -984,9 +1091,11 @@ class ItemRow(QWidget):
         self.refresh()
 
     def set_editing(self, editing: bool) -> None:
-        """Enters or leaves edit mode, easing the delete button's visibility."""
+        """Enters or leaves edit mode, easing the delete button's visibility and the row's height."""
         self.editing = editing
-        self.editor.setReadOnly(not editing)
+        start = self.height()
+        self.editor.setReadOnly(not editing)  # Edited text shows in full.
+        self._ease_to_fit(start)
         if not editing:
             self.del_btn.cancel()
         # Eased so that a row already under the cursor fades its delete button in or out.
@@ -1000,6 +1109,22 @@ class ItemRow(QWidget):
 
         self._edit_tween = motion.Tween(self, motion.HoverFx.IN_MS if editing else motion.HoverFx.OUT_MS, step)
         self._edit_tween.start()
+
+    def set_expanded(self, expanded: bool) -> None:
+        """Shows the text in full, or cut off at MAX_LINES again, easing the row's height."""
+        if expanded != self.editor.expanded:
+            start = self.height()
+            self.editor.set_expanded(expanded)
+            self._ease_to_fit(start)
+
+    def _ease_to_fit(self, start: int) -> None:
+        """Eases the row from height start to its natural height, if it is on screen and changes."""
+        # Layouts cache their size hints until their next pass; without this the row keeps its
+        # old natural height here, skips the ease and then jumps.
+        for layout in (self.layout(), *self.layout().findChildren(QLayout)):
+            layout.invalidate()
+        if self.isVisible() and self.sizeHint().height() != start:
+            motion.ease_height(self, start)
 
     def set_lifted(self, lifted: bool) -> None:
         """Eases the dragged look in or out: a frosted, raised pane and a soft shadow."""
@@ -1327,7 +1452,7 @@ class ItemRow(QWidget):
     def _pressed(self, e) -> None:
         """Arms the hold, and its build-up, on a left press (in either mode)."""
         if e.button() == Qt.LeftButton:
-            self._click = e.globalPosition().toPoint() if self.linked else None
+            self._click = e.globalPosition().toPoint()
         if e.button() == Qt.LeftButton and self.liftable:
             self._press = e.globalPosition().toPoint()
             self._hold.start()
@@ -1367,6 +1492,10 @@ class ItemRow(QWidget):
                                           <= QApplication.startDragDistance())
             if near and self.linked and self.rect().contains(e.position().toPoint()):
                 self.linkClicked.emit(self)
+            elif near and self.editor.clamped and not self.editing:
+                at = self.editor.viewport().mapFromGlobal(e.globalPosition().toPoint())
+                if self.editor.link_at(at) is None:  # A link opens instead.
+                    self.set_expanded(True)
             return False
         self._press = None
         self._dragging = False
@@ -1445,12 +1574,21 @@ class ItemRow(QWidget):
             p.setBrush(color)
             p.drawRoundedRect(rect, self.RADIUS, self.RADIUS)
         if code:
-            p.setBrush(css_color(self.theme.code_fill))
+            fill = css_color(self.theme.code_fill)
             box = QRectF(self.editor.geometry()).adjusted(-self.CODE_OUT, 0, self.CODE_OUT, 0)
+            if self.editor.clamped:  # The box fades out with the text.
+                fade = QLinearGradient(0, box.bottom() - self.editor.fade_span(), 0, box.bottom())
+                fade.setColorAt(0.0, fill)
+                fade.setColorAt(1.0, Qt.transparent)
+                p.setBrush(fade)
+                p.setClipRect(box)
+            else:
+                p.setBrush(fill)
             radius = self.RADIUS - (self.PAD_X - self.CODE_OUT)  # Concentric with the highlight.
             for top, bottom in code:
                 y = self.editor.y()
                 p.drawRoundedRect(QRectF(box.left(), y + top, box.width(), bottom - top), radius, radius)
+            p.setClipping(False)
         if self.linked:
             size = self.LINK_ICON
             centre = QRectF(self.del_btn.geometry()).center()

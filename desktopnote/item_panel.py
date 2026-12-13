@@ -150,6 +150,7 @@ class ItemPanel(NoteWindow):
     def _add_row(self, item: Item, index: int | None = None) -> ItemRow:
         row = super()._add_row(item, index)
         row.highlight = row.liftable = row.deletable = False  # Alone in the panel, it needs no box.
+        row.editor.set_max_lines(0)  # The panel shows the whole item.
         self.content_lay.removeWidget(self.end_mark)
         self.content_lay.insertWidget(self.content_lay.count() - 1, self.end_mark)  # Under the row.
         return row

@@ -44,7 +44,7 @@ from .docking import EdgeDock
 from .glass import GlassWindow
 from .history import History, State
 from .i18n import tr
-from .items import ItemRow, TitleEdit
+from .items import FADE_LINES, ItemRow, TitleEdit
 from .menus import glass_menu
 from .models import Item, Note, now_iso
 from .popups import ColorPopup, DateTimePopup
@@ -473,6 +473,7 @@ class NoteWindow(GlassWindow):
         self.notes_source = lambda: [self.note]  # All notes, for searching them; set by the app.
         self._matches: list[Match] = []
         self._match = 0  # The current match.
+        self._match_opened: ItemRow | None = None  # A row expanded to show the current match.
         self._research = QTimer(self, singleShot=True, interval=0)  # Text changed while searching.
         self._research.timeout.connect(lambda: self._search(keep=True))
 
@@ -1273,6 +1274,9 @@ class NoteWindow(GlassWindow):
     def close_search(self) -> None:
         """Closes the find bar and its highlights."""
         self._matches = []
+        opened, self._match_opened = self._match_opened, None
+        if opened is not None and opened in self.rows and not opened.editor.hasFocus():
+            opened.set_expanded(False)
         self._highlight()
         self._hide_results()
         self._switch_bar(self.bottom.widget(0))
@@ -1304,12 +1308,28 @@ class NoteWindow(GlassWindow):
         self._hide_results()
         if scroll and self._matches:
             match = self._matches[index]
-            editor = self.rows[match.item].editor
+            row = self.rows[match.item]
+            editor = row.editor
+            self._open_for_match(row, match)
             cursor = editor.textCursor()
             cursor.setPosition(match.start)
             caret = editor.cursorRect(cursor)
             top = editor.viewport().mapTo(self.content, caret.topLeft()).y()
             self.scroll_indicator.ensure_span(top, caret.height())
+
+    def _open_for_match(self, row: ItemRow, match: Match) -> None:
+        """Expands row if match is in its cut-off part; the row opened for the last match closes."""
+        opened = self._match_opened
+        if opened is not None and opened is not row and opened in self.rows and not opened.editor.hasFocus():
+            opened.set_expanded(False)
+        self._match_opened = None
+        if row.editor.clamped:
+            cursor = row.editor.textCursor()
+            cursor.setPosition(match.end)
+            fade = row.editor.fontMetrics().lineSpacing() * FADE_LINES
+            if row.editor.cursorRect(cursor).bottom() > row.editor.height() - fade:
+                row.set_expanded(True)
+                self._match_opened = row
 
     def _highlight(self) -> None:
         """Marks this note's matches in its items, the current one darker."""

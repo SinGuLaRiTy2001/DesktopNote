@@ -17,6 +17,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   note's look, scrolling, search and undo. While editing, buttons at the bottom format the text:
   bold, italic, strikethrough, bulleted list and link. The note shows a link to the panel in the
   item's place; **Merge Back** closes the panel. Panels reopen where they were.
+- A long item shows its first five lines in a note, fading out; click it to show it in full. It
+  also shows in full while edited, when a search match is in its hidden part, and in a panel.
 
 ## [1.0.0] - 2026-12-12
 

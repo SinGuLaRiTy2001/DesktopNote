@@ -142,6 +142,9 @@ names the language (```` ```python ````, `js`, `c`, `java`, `go`, `rust`, `json`
 more). `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection. Click a link to open
 it, or `Ctrl`+click while editing.
 
+**Long items.** In a note, an item shows its first five lines, fading out; click it to show it in
+full, and click elsewhere to shorten it again. Items show in full while you edit the note.
+
 **Item panels.** Hold an item and drag it out of the note to open it in a panel of its own. The note
 shows the item's first line as a link to the panel; click it to bring the panel to the front. While
 you edit in the panel, the buttons at the bottom left make the selection bold, italic or struck
