@@ -15,6 +15,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   restart.
 - A long item shows its first five lines in a note; click it to see the rest.
 
+### Fixed
+
+- At 125 % or 150 % display scaling, the language and text-size controls in Settings could show
+  an arrow instead of a hand when the pointer came from above.
+
 ## [1.0.0] - 2026-12-12
 
 The first stable release. It holds everything in the release candidates below.

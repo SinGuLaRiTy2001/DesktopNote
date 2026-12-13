@@ -1,8 +1,8 @@
 """The app's glass menu, used for the tray menu and a note's menus."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QMenu, QWidget, QWidgetAction
 
 from . import motion
@@ -57,10 +57,34 @@ class GlassMenu(QMenu):
 
     @override
     def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.MouseMove and obj is self.windowHandle():
+            return self._move_exactly(ev)
         if ev.type() in (QEvent.Enter, QEvent.Leave):
             self._over_widget = ev.type() == QEvent.Enter
             self._sync_hover()
         return False
+
+    def _move_exactly(self, ev: QMouseEvent) -> bool:
+        """Sends a mouse move on to the menu's window at its exact position, if it was rounded.
+
+        Args:
+            ev: The move as the window received it.
+
+        Returns:
+            Whether the move was sent on, in place of ev.
+        """
+        # Workaround for Qt 6.12 on Windows (#7, QWidgetWindow::handleMouseEvent): a submenu gets
+        # moves at whole logical pixels, picks the row under that position, then places the move
+        # in the row exactly. At 125 % or 150 % a move just above a widget row reaches it without
+        # an Enter, so the row's hand cursor never shows. Remove once Qt maps both alike.
+        exact = self.mapFromGlobal(ev.globalPosition())
+        if exact == ev.position():
+            return False
+        move = QMouseEvent(ev.type(), exact, exact, ev.globalPosition(), ev.button(), ev.buttons(),
+                           ev.modifiers(), ev.pointingDevice())
+        move.setTimestamp(ev.timestamp())
+        QCoreApplication.sendEvent(self.windowHandle(), move)
+        return True
 
     # --- Hover ---------------------------------------------------------------
     def _sync_hover(self) -> None:
@@ -180,6 +204,8 @@ class GlassMenu(QMenu):
         """Resets the highlight and pops the menu in, gliding towards the cursor's side."""
         super().showEvent(e)
         self._lit = None  # A fresh highlight for each opening.
+        if self.windowHandle() is not None:
+            self.windowHandle().installEventFilter(self)  # Installing again keeps a single filter.
         above = self.y() < QCursor.pos().y()  # Popped up above the cursor: rises into place.
         motion.pop_in(self, dy=6 if above else -6)
 
