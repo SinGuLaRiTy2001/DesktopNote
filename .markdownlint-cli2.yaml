@@ -1,0 +1,14 @@
+# Markdown lint settings for markdownlint-cli2, which CI runs on every Markdown file.
+config:
+  MD013: false  # Chinese text is not wrapped; English text is wrapped by hand.
+  MD024:
+    siblings_only: true  # The changelog repeats "Added" and "Fixed" under each version.
+  MD033:
+    allowed_elements: [picture, source, img]  # The README's light and dark screenshot.
+  MD041: false  # Command prompts and the pull request template start without a title.
+globs:
+  - "**/*.md"
+ignores:
+  - ".venv/**"
+  - "dist/**"
+  - "build/**"

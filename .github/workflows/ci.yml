@@ -23,6 +23,23 @@ jobs:
       - name: Check the code with ruff (settings in pyproject.toml)
         run: ruff check .
 
+  docs:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Check the Markdown style (settings in .markdownlint-cli2.yaml)
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7  # v25.1.0
+
+      - name: Check the links in the Markdown files
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8  # v2.9.0
+        with:
+          args: --no-progress --accept 200,429 './**/*.md'
+          fail: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Fewer rate limits on github.com links.
+
   test:
     # The app uses Win32 / DWM APIs, so tests run on Windows.
     runs-on: windows-latest

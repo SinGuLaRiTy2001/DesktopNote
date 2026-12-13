@@ -5,7 +5,7 @@ folder, so your notes and settings are never touched, and works while DesktopNot
 Images go to `tools/out/`.
 
 | Tool | Checks |
-|---|---|
+| --- | --- |
 | `align_audit.py` | Icon/text alignment in menus and notes, English and Chinese, every text size (fails above 1 px) |
 | `textsize_audit.py` | Text-size switching: fonts, typed text, box heights, placeholder size and colour |
 | `contrast_probe.py` | Real glass backgrounds over black/white/striped desktops, in the format `tests/test_contrast.py` uses |
