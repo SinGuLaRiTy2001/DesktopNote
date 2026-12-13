@@ -24,6 +24,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - At 125 % or 150 % display scaling, the language and text-size controls in Settings could show
   an arrow instead of a hand when the pointer came from above.
+- After you delete an item, "Deleted" is as heavy as "Undo" and "Done", so in Chinese it no
+  longer looks smaller.
 
 ## [1.0.0] - 2026-12-12
 

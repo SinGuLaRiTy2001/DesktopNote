@@ -385,6 +385,7 @@ def note_qss(t: Theme) -> str:
     QToolButton#dueButton[state="overdue"] {{ color: {t.red}; }}
     QToolButton#confirmCancel, QToolButton#confirmDelete, QToolButton#undoButton {{ padding: 4px 10px; }}
     QToolButton#undoButton {{ font-weight: 600; }}
+    QLabel#undoLabel {{ color: {t.secondary}; font-weight: 600; }}  /* Undo's weight: bold Chinese glyphs are larger. */
     QToolButton#confirmDelete {{ color: {t.red}; font-weight: 600; }}
     QToolButton#doneButton {{ color: {t.accent}; font-weight: 600; padding: 3px 10px 5px 10px; }}  /* glyphs sit low */
     QLabel#placeholder {{ color: {t.secondary}; }}  /* font: NoteWindow._scale_hint */

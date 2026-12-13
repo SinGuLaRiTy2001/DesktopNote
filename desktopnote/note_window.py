@@ -556,7 +556,7 @@ class NoteWindow(GlassWindow):
         undo_lay.setContentsMargins(0, 0, 0, 0)
         undo_lay.setSpacing(2)
         self.undo_label = QLabel(self.undo_bar)
-        self.undo_label.setObjectName("placeholder")
+        self.undo_label.setObjectName("undoLabel")
         self.undo_label.setContentsMargins(9, 0, 0, 0)  # The text starts where the confirm label's does.
         self.btn_undo = self._bar_text_button(QToolButton(self.undo_bar))
         self.btn_undo.setObjectName("undoButton")
