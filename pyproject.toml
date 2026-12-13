@@ -36,7 +36,14 @@ line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
+select = ["E", "F", "W", "I", "D"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D1"]  # Test names say what they check; their classes and helpers have docstrings.
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+ignore-decorators = ["desktopnote.compat.override"]  # Qt overrides keep Qt's documentation.
 
 [tool.ruff.lint.isort]
 known-first-party = ["desktopnote"]

@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QSyntaxHighlighter, QTex
 from PySide6.QtWidgets import QTextEdit
 
 from . import code_highlight, markdown
+from .compat import override
 from .theme import CODE_COLORS, CODE_FAMILIES
 
 HEADING_SCALE = {"h1": 1.35, "h2": 1.18, "h3": 1.0}  # Heading sizes over the body text; all are bold.
@@ -31,6 +32,12 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     """
 
     def __init__(self, document: QTextDocument, full: bool):
+        """Styles the Markdown in a document.
+
+        Args:
+            document: The document to style.
+            full: Whether block syntax applies (text items) or only inline styles (to-dos, reminders).
+        """
         super().__init__(document)
         self.full = full
         self.revealed = False
@@ -61,6 +68,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self._formats.clear()
         self.rehighlight()
 
+    @override
     def highlightBlock(self, text: str) -> None:
         before = max(0, self.previousBlockState())
         spans, after = markdown.line_spans(text, self.full, bool(before))

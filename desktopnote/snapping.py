@@ -60,6 +60,13 @@ class Snapper:
     """
 
     def __init__(self, distance: int = DISTANCE, release: int = RELEASE, gap: int = GAP):
+        """Sets up the snapping distances.
+
+        Args:
+            distance: How close, in px, a note must come to a place to snap to it.
+            release: How far, in px, a snapped note must be pulled to come free.
+            gap: The space, in px, left between snapped notes.
+        """
         self.distance, self.release, self.gap = distance, release, gap
         self.held: Point | None = None
         self.held_other: int | None = None
@@ -173,6 +180,15 @@ class EdgeSnapper:
 
     def __init__(self, distance: int = DISTANCE, release: int = RELEASE, push: int = PUSH,
                  cross: int = CROSS, unpush: int = UNPUSH):
+        """Sets up the snapping distances.
+
+        Args:
+            distance: How close, in px, a note must come to a screen edge to stick to it.
+            release: How far, in px, a stuck note must be pulled to come free.
+            push: How far, in px, a stuck note must be pushed past the edge to hide there.
+            cross: How far, in px, a note must be pushed past an edge between monitors to cross it.
+            unpush: How far, in px, a pushed note must be pulled back to end the push.
+        """
         self.distance, self.release, self.push = distance, release, push
         self.cross, self.unpush = cross, unpush
         self.stuck: dict[str, Stick] = {}

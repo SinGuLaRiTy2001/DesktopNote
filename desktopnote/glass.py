@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from . import motion, win_effects
+from .compat import override
 from .theme import WINDOW_RADIUS, Theme
 
 NATIVE_BACKDROP = win_effects.HAS_SYSTEM_BACKDROP
@@ -35,6 +36,11 @@ class GlassWindow(QWidget):
     """
 
     def __init__(self, theme: Theme):
+        """Builds the window, not shown yet.
+
+        Args:
+            theme: The theme to draw in.
+        """
         super().__init__(None)
         self.theme = theme
         self._glass = False  # Acrylic (or blur) is active.
@@ -121,6 +127,7 @@ class GlassWindow(QWidget):
             self._apply_glass()
             self._intro.hand_over()
 
+    @override
     def showEvent(self, e):
         super().showEvent(e)
         self._apply_glass()
@@ -224,6 +231,7 @@ class ShadowWindow(GlassWindow):
             win_effects.set_solid_backdrop(hwnd, rounded=True)
             win_effects.set_click_through(hwnd, True)
 
+    @override
     def paintEvent(self, _):
         pass
 

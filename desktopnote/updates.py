@@ -493,6 +493,13 @@ class UpdateChecker(QObject):
     finished = Signal(object, str)
 
     def __init__(self, current: str, parent: QObject | None = None, url: str = RELEASES_API):
+        """Sets up the checker.
+
+        Args:
+            current: The running version.
+            parent: The object that owns the checker.
+            url: The GitHub API address that lists the releases.
+        """
         super().__init__(parent)
         self.current, self.url = current, url
         self._net = QNetworkAccessManager(self)
@@ -545,6 +552,11 @@ class Updater(QObject):
     failed = Signal(str)
 
     def __init__(self, parent: QObject | None = None):
+        """Sets up the updater.
+
+        Args:
+            parent: The object that owns the updater.
+        """
         super().__init__(parent)
         self._net = QNetworkAccessManager(self)
         self._release: Release | None = None
@@ -682,6 +694,13 @@ class UpdateFlow(QObject):
     quit_requested = Signal()
 
     def __init__(self, current: str, data: Path, parent: QObject | None = None):
+        """Sets up the flow, idle.
+
+        Args:
+            current: The running version.
+            data: The data folder, whose notes are backed up before an install.
+            parent: The object that owns the flow.
+        """
         super().__init__(parent)
         self.state, self.release, self.error = "idle", None, ""
         self.before_quit: Callable[[Callable[[], None]], bool] | None = None

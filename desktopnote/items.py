@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, markdown, md_edit, motion, win_effects
+from .compat import override
 from .dates import format_due, humanize_delta, reminder_state
 from .i18n import tr
 from .models import Item
@@ -132,10 +133,19 @@ class AutoTextEdit(QTextEdit):
     menuRequested = Signal(object, QPoint)
     focusLost = Signal()
 
+    @override
     def contextMenuEvent(self, e):
         self.menuRequested.emit(self, e.globalPos())
 
     def __init__(self, text: str = "", placeholder: str = "", submit_on_enter: bool = False, parent=None):
+        """Builds the editor.
+
+        Args:
+            text: The plain text to start with.
+            placeholder: The text shown while it is empty.
+            submit_on_enter: Whether Enter emits returnPressed instead of starting a new line.
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.submit_on_enter = submit_on_enter
         self.max_lines = 0
@@ -173,6 +183,7 @@ class AutoTextEdit(QTextEdit):
         if self._markdown is not None:
             self._markdown.set_revealed(self.hasFocus() and not self.isReadOnly())
 
+    @override
     def focusInEvent(self, e):
         if (self._markdown is not None and not self._markdown.revealed and not self.isReadOnly()
                 and e.reason() == Qt.MouseFocusReason):
@@ -181,6 +192,7 @@ class AutoTextEdit(QTextEdit):
         super().focusInEvent(e)
         self._reveal_marks()
 
+    @override
     def focusOutEvent(self, e):
         super().focusOutEvent(e)
         self._reveal_marks()
@@ -207,6 +219,7 @@ class AutoTextEdit(QTextEdit):
         """Returns whether a click now opens links: always while read-only, else with Ctrl."""
         return self.isReadOnly() or bool(e.modifiers() & Qt.ControlModifier)
 
+    @override
     def sizeHint(self) -> QSize:
         return QSize(120, self.height())
 
@@ -273,6 +286,7 @@ class AutoTextEdit(QTextEdit):
             blocks.append(span)
         return blocks
 
+    @override
     def paintEvent(self, e):
         if self.clamped:
             self._paint_faded()
@@ -384,10 +398,12 @@ class AutoTextEdit(QTextEdit):
         if value and self.clamped:
             self.verticalScrollBar().setValue(0)
 
+    @override
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._fit_height()
 
+    @override
     def changeEvent(self, e):
         super().changeEvent(e)
         if e.type() == QEvent.FontChange:
@@ -408,14 +424,17 @@ class AutoTextEdit(QTextEdit):
         if ro:
             self.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
 
+    @override
     def wheelEvent(self, e):
         e.ignore()  # The note's scroll area handles scrolling.
 
+    @override
     def mouseDoubleClickEvent(self, e):
         if self.isReadOnly():
             self.editRequested.emit()
         super().mouseDoubleClickEvent(e)
 
+    @override
     def mousePressEvent(self, e):
         link = self.link_at(e.position().toPoint()) if e.button() == Qt.LeftButton else None
         self._link_press = link if link and self._link_ready(e) else None
@@ -426,12 +445,14 @@ class AutoTextEdit(QTextEdit):
             cursor.setPosition(at)
             self.setTextCursor(cursor)
 
+    @override
     def mouseMoveEvent(self, e):
         super().mouseMoveEvent(e)
         if not e.buttons():
             over = self._link_ready(e) and self.link_at(e.position().toPoint()) is not None
             self.viewport().setCursor(Qt.PointingHandCursor if over else self._rest_cursor())
 
+    @override
     def mouseReleaseEvent(self, e):
         super().mouseReleaseEvent(e)
         link, self._link_press = self._link_press, None
@@ -450,6 +471,7 @@ class AutoTextEdit(QTextEdit):
             return True
         return super().event(e)
 
+    @override
     def keyPressEvent(self, e):
         key = e.key()
         if key in (Qt.Key_Return, Qt.Key_Enter) and e.modifiers() & Qt.ControlModifier:
@@ -499,6 +521,12 @@ class TitleEdit(AutoTextEdit):
     submitted = Signal()
 
     def __init__(self, text: str = "", parent=None):
+        """Builds the title editor.
+
+        Args:
+            text: The title to start with.
+            parent: The widget it sits in.
+        """
         super().__init__(text, submit_on_enter=True, parent=parent)
         self.setObjectName("title")
         self._height_tween: motion.Tween | None = None
@@ -526,6 +554,7 @@ class TitleEdit(AutoTextEdit):
         """Puts the caret after the last character."""
         self.moveCursor(QTextCursor.End)
 
+    @override
     def contextMenuEvent(self, e):
         if not self.isReadOnly():
             super().contextMenuEvent(e)
@@ -595,6 +624,12 @@ class HoldDeleteButton(QToolButton):
     held = Signal()
 
     def __init__(self, theme: Theme, parent=None):
+        """Builds the button.
+
+        Args:
+            theme: The theme the cross and the ring take their colours from.
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.theme = theme
         self.progress = 0.0
@@ -615,24 +650,29 @@ class HoldDeleteButton(QToolButton):
         if self.progress > 0.0:
             self._run(0.0, self.RETURN_MS, motion.EASE_OUT)
 
+    @override
     def mousePressEvent(self, e):
         super().mousePressEvent(e)
         if e.button() == Qt.LeftButton:
             self._run(1.0, round(self.HOLD_MS * (1.0 - self.progress)), QEasingCurve.Linear, self.held.emit)
 
+    @override
     def mouseMoveEvent(self, e):
         super().mouseMoveEvent(e)
         if not self.hitButton(e.position().toPoint()):
             self.cancel()
 
+    @override
     def mouseReleaseEvent(self, e):
         super().mouseReleaseEvent(e)
         if self.progress < 1.0:
             self.cancel()
 
+    @override
     def mouseDoubleClickEvent(self, e):
         self.mousePressEvent(e)  # The second press of a double click holds like the first.
 
+    @override
     def hideEvent(self, e):
         super().hideEvent(e)
         if self._tween is not None:
@@ -682,6 +722,11 @@ class LeadButton(QToolButton):
     TICK_WIDTH = 2.2
 
     def __init__(self, parent: QWidget):
+        """Builds the button.
+
+        Args:
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.solo = False
         self._icon: tuple | None = None  # (name, colour, size, dy).
@@ -726,6 +771,7 @@ class LeadButton(QToolButton):
     def _phase(t: float, start: float, end: float) -> float:
         return min(1.0, max(0.0, (t - start) / (end - start)))
 
+    @override
     def paintEvent(self, e):
         if not self.solo:
             super().paintEvent(e)  # The pressed background from the style sheet; the icon is drawn here.
@@ -972,6 +1018,14 @@ class ItemRow(QWidget):
     linkClicked = Signal(object)
 
     def __init__(self, item: Item, theme: Theme, soon_minutes: int, parent=None):
+        """Builds the row of an item.
+
+        Args:
+            item: The item to show.
+            theme: The theme to draw in.
+            soon_minutes: Lead time, in minutes, at which a reminder counts as "soon".
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.item = item
         self.theme = theme
@@ -1210,12 +1264,14 @@ class ItemRow(QWidget):
         slot = self._del_slot.geometry()
         self.del_btn.move(slot.x(), max(0, slot.y() + self._del_dy))
 
+    @override
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._place_delete()
         if self._shadow is not None:
             self._shadow.follow()
 
+    @override
     def moveEvent(self, e):
         super().moveEvent(e)
         if self._shadow is not None:
@@ -1433,11 +1489,13 @@ class ItemRow(QWidget):
         """Shows the highlight if the cursor is over the row, and hides it otherwise."""
         self._hover_to(1.0 if self.underMouse() else 0.0)
 
+    @override
     def enterEvent(self, e):
         if not self.hover_held():
             self._hover_to(1.0)
         super().enterEvent(e)
 
+    @override
     def leaveEvent(self, e):
         if not self.hover_held():
             self._hover_to(0.0)
@@ -1527,14 +1585,17 @@ class ItemRow(QWidget):
             return self._released(ev)
         return False
 
+    @override
     def mousePressEvent(self, e):
         self._pressed(e)
         super().mousePressEvent(e)
 
+    @override
     def mouseMoveEvent(self, e):
         if not self._moved(e):
             super().mouseMoveEvent(e)
 
+    @override
     def mouseReleaseEvent(self, e):
         if not self._released(e):
             super().mouseReleaseEvent(e)

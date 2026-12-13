@@ -14,6 +14,8 @@ from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtGui import QKeySequence, QTextCursor
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .compat import override
+
 if TYPE_CHECKING:
     from .items import ItemRow
 
@@ -33,6 +35,13 @@ class SpanSelection(QObject):
     """
 
     def __init__(self, rows: Callable[[], list[ItemRow]], remove: Callable[[ItemRow], object], parent: QObject):
+        """Sets up an empty selection.
+
+        Args:
+            rows: Returns the note's rows in order.
+            remove: Removes a row and its item from the note.
+            parent: The object that owns the selection.
+        """
         super().__init__(parent)
         self.rows, self.remove = rows, remove
         self._anchor: tuple[ItemRow, int] | None = None
@@ -192,6 +201,7 @@ class SpanSelection(QObject):
         self.clear()
         self._set(left, None)
 
+    @override
     def eventFilter(self, obj, ev):
         kind = ev.type()
         if kind in (QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease):

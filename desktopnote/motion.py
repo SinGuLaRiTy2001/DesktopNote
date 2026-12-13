@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .compat import override
 from .theme import CONTROL_RADIUS
 
 QWIDGETSIZE_MAX = (1 << 24) - 1
@@ -62,6 +63,15 @@ class Tween:
     _running: set["Tween"] = set()  # Keeps running tweens alive.
 
     def __init__(self, parent: QObject, duration: int, on_value, on_done=None, easing=EASE_OUT):
+        """Sets up the tween; start() runs it.
+
+        Args:
+            parent: The object whose deletion stops the tween.
+            duration: Length in milliseconds.
+            on_value: Called with the eased value (0..1) on every tick.
+            on_done: Called once the tween has finished, if given.
+            easing: The easing curve type.
+        """
         self.duration, self.on_value, self.on_done = duration, on_value, on_done
         self.curve = QEasingCurve(easing)
         self.progress = 0.0
@@ -519,6 +529,11 @@ class ShiftFade(QGraphicsEffect):
     """
 
     def __init__(self, parent: QWidget):
+        """Creates the effect, neither shifted nor faded.
+
+        Args:
+            parent: The widget the effect is set on.
+        """
         super().__init__(parent)
         self.dx, self.dy, self._opacity = 0.0, 0.0, 1.0
 
@@ -531,9 +546,11 @@ class ShiftFade(QGraphicsEffect):
         self._opacity, self.dx, self.dy = opacity, dx, dy
         self.update()
 
+    @override
     def boundingRectFor(self, rect: QRectF) -> QRectF:
         return rect.adjusted(min(0.0, self.dx), min(0.0, self.dy), max(0.0, self.dx), max(0.0, self.dy))
 
+    @override
     def draw(self, p: QPainter) -> None:
         # drawSource() would ignore the painter's offset and opacity for a widget, so the widget's
         # pixmap is drawn instead (as QGraphicsOpacityEffect does).
@@ -581,6 +598,13 @@ class BackdropFade:
     """
 
     def __init__(self, w: QWidget, tint: QColor, saturation: float):
+        """Grabs and blurs the desktop behind a window that is about to show.
+
+        Args:
+            w: The window, not shown yet.
+            tint: The colour laid over the snapshot.
+            saturation: The factor applied to the snapshot's colour saturation.
+        """
         self.w = w
         self.pixmap = acrylic_stand_in(w.geometry(), saturation, tint)
         self.alpha = 1.0
@@ -623,6 +647,7 @@ class Ghost(QWidget):
     _busy: set[Ghost] = set()
 
     def __init__(self):
+        """Builds a transparent, click-through ghost window."""
         super().__init__(
             None,
             Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.NoDropShadowWindowHint
@@ -693,6 +718,7 @@ class Ghost(QWidget):
         self._t = t
         self.update()
 
+    @override
     def paintEvent(self, _):
         if self._pm is None:
             return

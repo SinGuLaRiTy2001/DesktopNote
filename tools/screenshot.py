@@ -61,10 +61,12 @@ class Wallpaper(QWidget):
     """
 
     def __init__(self):
+        """Builds the window, frameless and on top, not shown yet."""
         super().__init__(None, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.Tool)
         self.theme = "light"
 
     def paintEvent(self, _):
+        """Paints the wallpaper of the current theme."""
         top, bottom, blobs = WALLPAPERS[self.theme]
         w, h = self.width(), self.height()
         p = QPainter(self)

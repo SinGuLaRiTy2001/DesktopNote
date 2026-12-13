@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, motion, win_effects
+from .compat import override
 from .i18n import tr
 from .theme import BAR_CONTROL, BAR_RADIUS, TAGS, TEXT_SCALES, Theme, css_color, is_hex
 
@@ -410,10 +411,12 @@ class OverlayScrollBar(QWidget):
         return QRectF(self.width() - self.MARGIN - w, y, w, length)
 
     # --- Events --------------------------------------------------------------
+    @override
     def enterEvent(self, e):
         self._to("hot", 1.0, motion.HoverFx.IN_MS)
         self.flash()
 
+    @override
     def leaveEvent(self, e):
         if self._drag is None:
             self._to("hot", 0.0, motion.HoverFx.OUT_MS)
@@ -432,6 +435,7 @@ class OverlayScrollBar(QWidget):
             self.scroll_by(self.bar.pageStep() if y > handle.bottom() else -self.bar.pageStep())
         self.flash()
 
+    @override
     def mouseMoveEvent(self, e):
         if self._drag is None:
             return
@@ -439,12 +443,14 @@ class OverlayScrollBar(QWidget):
         fraction = (e.position().y() - self._drag - self.MARGIN) / max(1.0, track)
         self.bar.setValue(round(min(1.0, max(0.0, fraction)) * self.bar.maximum()))
 
+    @override
     def mouseReleaseEvent(self, e):
         self._drag = None
         if not self.underMouse():
             self._to("hot", 0.0, motion.HoverFx.OUT_MS)
         self._hold.start()
 
+    @override
     def paintEvent(self, _):
         if self._level <= 0.0 or self.bar.maximum() <= 0:
             return
@@ -556,6 +562,7 @@ class SegmentedControl(QWidget):
         return min(len(self.keys) - 1, int((x - track.left()) / self._seg_w()))
 
     # --- Events --------------------------------------------------------------
+    @override
     def mouseMoveEvent(self, e):
         i = self._index_at(e.position().x())
         if i != self.hover:
@@ -571,10 +578,12 @@ class SegmentedControl(QWidget):
         self._hover_level = v
         self.update()
 
+    @override
     def leaveEvent(self, e):
         self.hover = None
         self.update()
 
+    @override
     def mouseReleaseEvent(self, e):
         i = self._index_at(e.position().x())
         if i is not None and i != self.index:
@@ -582,6 +591,7 @@ class SegmentedControl(QWidget):
             self.changed.emit(self.keys[i])
 
     # --- Painting ------------------------------------------------------------
+    @override
     def paintEvent(self, _):
         theme = self.theme
         p = QPainter(self)
@@ -725,6 +735,7 @@ class TextSizeSlider(QWidget):
             self._reach(nearest)
         self.update()
 
+    @override
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
@@ -738,6 +749,7 @@ class TextSizeSlider(QWidget):
         self._level_to("held", 1.0, self.GRAB_MS)
         self._follow(x)
 
+    @override
     def mouseMoveEvent(self, e):
         x = e.position().x()
         if self._grab is None:  # Just hovering: an open hand and a slight lift over the knob.
@@ -748,6 +760,7 @@ class TextSizeSlider(QWidget):
             return
         self._follow(x)
 
+    @override
     def mouseReleaseEvent(self, e):
         if self._grab is not None:
             self._grab = None
@@ -755,6 +768,7 @@ class TextSizeSlider(QWidget):
             self._level_to("held", 0.0, self.GRAB_MS)
             self.setCursor(Qt.OpenHandCursor if self.rect().contains(e.position().toPoint()) else Qt.PointingHandCursor)
 
+    @override
     def leaveEvent(self, e):
         if self._grab is None:
             self._level_to("hover", 0.0, motion.HoverFx.OUT_MS)
@@ -774,6 +788,7 @@ class TextSizeSlider(QWidget):
             self._ease_to(min(len(TEXT_SCALES) - 1, max(0, self.index + step)))
         e.accept()
 
+    @override
     def paintEvent(self, _):
         theme = self.theme
         p = QPainter(self)
@@ -859,6 +874,7 @@ class TagPicker(QWidget):
                 return i
         return None
 
+    @override
     def mouseMoveEvent(self, e):
         i = self._index_at(e.position())
         if i != self.hover:
@@ -871,15 +887,18 @@ class TagPicker(QWidget):
         self._level = v
         self.update()
 
+    @override
     def leaveEvent(self, e):
         self.hover = None
         self.update()
 
+    @override
     def mouseReleaseEvent(self, e):
         i = self._index_at(e.position())
         if i is not None:
             self.picked.emit(self.keys[i])
 
+    @override
     def paintEvent(self, _):
         theme = self.theme
         p = QPainter(self)
@@ -931,6 +950,12 @@ class Grabber(QWidget):
     """
 
     def __init__(self, theme: Theme, parent=None):
+        """Builds the pill.
+
+        Args:
+            theme: The theme the pill takes its colour from.
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.theme = theme
         self.level = 0.0
@@ -944,9 +969,11 @@ class Grabber(QWidget):
             self._tween.stop()
         self._tween = motion.ease_attr(self, "level", target, duration)
 
+    @override
     def enterEvent(self, e):
         self._hover_to(1.0, motion.HoverFx.IN_MS)
 
+    @override
     def leaveEvent(self, e):
         self._hover_to(0.0, motion.HoverFx.OUT_MS)
 
@@ -958,6 +985,7 @@ class Grabber(QWidget):
                 handle.startSystemMove()
             e.accept()
 
+    @override
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)

@@ -72,6 +72,12 @@ class History:
     """
 
     def __init__(self, state: State, clock=time.monotonic):
+        """Starts the history at one state.
+
+        Args:
+            state: The state to start from.
+            clock: Returns the time in seconds; typing within a pause joins one step.
+        """
         self._states: list[tuple[State, str]] = [(state, "")]
         self._at = 0
         self._clock = clock

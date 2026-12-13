@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QMenu, QWidget, QWidgetAction
 
 from . import motion
+from .compat import override
 from .theme import MENU_RADIUS, Theme, css_color, menu_qss
 
 
@@ -33,6 +34,11 @@ class GlassMenu(QMenu):
     SWITCH_MS = 200
 
     def __init__(self, parent=None):
+        """Builds an empty menu.
+
+        Args:
+            parent: The widget that owns the menu.
+        """
         super().__init__(parent)
         self.theme: Theme | None = None
         self._lit = None  # The highlighted (current) row.
@@ -49,6 +55,7 @@ class GlassMenu(QMenu):
             if w is not None:
                 w.installEventFilter(self)
 
+    @override
     def eventFilter(self, obj, ev):
         if ev.type() in (QEvent.Enter, QEvent.Leave):
             self._over_widget = ev.type() == QEvent.Enter
@@ -87,6 +94,7 @@ class GlassMenu(QMenu):
         tweens[key] = motion.Tween(self, duration, step, done)
         tweens[key].start()
 
+    @override
     def leaveEvent(self, e):
         super().leaveEvent(e)
         QTimer.singleShot(0, self._sync_hover)  # Qt drops the active row unless a submenu is open.
@@ -154,12 +162,14 @@ class GlassMenu(QMenu):
         action.trigger()
         return True
 
+    @override
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self._keep_open(self.actionAt(e.position().toPoint())):
             e.accept()
             return
         super().mouseReleaseEvent(e)
 
+    @override
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and self._keep_open(self.activeAction()):
             e.accept()

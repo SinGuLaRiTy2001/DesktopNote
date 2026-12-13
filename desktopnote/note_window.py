@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, motion, win_effects
+from .compat import override
 from .controls import Grabber, OverlayScrollBar, TagPicker, bar_button
 from .dates import default_due
 from .docking import EdgeDock
@@ -269,6 +270,14 @@ class NoteWindow(GlassWindow):
     searchJump = Signal(str, str, object)
 
     def __init__(self, note: Note, theme: Theme, soon_minutes: int, text_scale: float = 1.0):
+        """Builds the window of a note, not shown yet.
+
+        Args:
+            note: The note to show; edits change it in place.
+            theme: The theme to draw in.
+            soon_minutes: Lead time, in minutes, at which a reminder counts as "soon".
+            text_scale: The text size, one of theme.TEXT_SCALES.
+        """
         super().__init__(theme)
         self.text_scale = text_scale
         self.note = note
@@ -1700,6 +1709,7 @@ class NoteWindow(GlassWindow):
             self.add_item("text")
         super().mouseDoubleClickEvent(e)
 
+    @override
     def leaveEvent(self, e):
         self.unsetCursor()
         super().leaveEvent(e)
@@ -1716,11 +1726,13 @@ class NoteWindow(GlassWindow):
             return True
         return super().eventFilter(obj, ev)
 
+    @override
     def moveEvent(self, e):
         super().moveEvent(e)
         self.dock.window_moved()
         self._sync_geometry()
 
+    @override
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.body.setGeometry(QRect(self.content_shift, self.size()))

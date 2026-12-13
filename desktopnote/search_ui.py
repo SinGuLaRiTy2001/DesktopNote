@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainte
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QToolButton, QWidget
 
 from . import icons, motion
+from .compat import override
 from .controls import OverlayScrollBar, bar_button
 from .i18n import tr
 from .theme import BAR_BOTTOM, BAR_CONTROL, BAR_INSET, Theme, css_color
@@ -37,6 +38,11 @@ class ScopeButton(QToolButton):
     BACK_FADE = 0.6  # Share of the switch over which the back card fades in.
 
     def __init__(self, parent: QWidget):
+        """Builds the button, set to this note.
+
+        Args:
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.color = "#000"
         self._level = 0.0
@@ -61,6 +67,7 @@ class ScopeButton(QToolButton):
         self._tween = motion.Tween(self, motion.MODE_MS, step, easing=QEasingCurve.Linear)
         self._tween.start()
 
+    @override
     def paintEvent(self, e):
         super().paintEvent(e)
         t = self._level
@@ -126,6 +133,11 @@ class SearchBar(QWidget):
     COUNT_GAP = 6  # Between the typed text and the count, and right of the count.
 
     def __init__(self, parent: QWidget):
+        """Builds the bar, empty.
+
+        Args:
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.all_notes = False
         lay = QHBoxLayout(self)
@@ -403,6 +415,12 @@ class SearchResults(QScrollArea):
     SHADOW = 8  # Height of the shadow cast over the content above.
 
     def __init__(self, theme: Theme, parent: QWidget):
+        """Builds the area, closed.
+
+        Args:
+            theme: The theme to draw in.
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -510,14 +528,17 @@ class SearchResults(QScrollArea):
         self.setVisible(round(height) > 0)
         self.shadow.place()
 
+    @override
     def moveEvent(self, e):
         super().moveEvent(e)
         self.shadow.place()
 
+    @override
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.shadow.place()
 
+    @override
     def hideEvent(self, e):
         super().hideEvent(e)
         self.shadow.hide()
@@ -526,5 +547,6 @@ class SearchResults(QScrollArea):
         """Shades the area, also where the rows bounce away."""
         QPainter(self.viewport()).fillRect(self.viewport().rect(), css_color(self.theme.well))
 
+    @override
     def sizeHint(self) -> QSize:
         return QSize(200, round(self._height))

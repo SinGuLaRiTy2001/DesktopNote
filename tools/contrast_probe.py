@@ -33,10 +33,12 @@ class Desktop(QWidget):
     """
 
     def __init__(self):
+        """Builds the window, frameless and on top, not shown yet."""
         super().__init__(None, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.Tool)
         self.kind = "black"
 
     def paintEvent(self, _):
+        """Paints the backdrop of the current kind."""
         p = QPainter(self)
         # Saturated colours, alternately bright and dark: the worst cases for hue shifts.
         if self.kind == "stripes":

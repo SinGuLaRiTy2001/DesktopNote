@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, motion, win_effects
+from .compat import override
 from .dates import default_due, half_hour_step
 from .i18n import month_fields, tr
 from .theme import DUE_PT, FIELD_RADIUS, WINDOW_RADIUS, Theme, css_color, is_hex, popup_qss
@@ -70,6 +71,7 @@ class GlassToolTip(QWidget):
     theme: Theme | None = None
 
     def __init__(self):
+        """Builds the tooltip, hidden."""
         super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
                          | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -142,6 +144,7 @@ class GlassToolTip(QWidget):
             self.hide_tip()
         return False
 
+    @override
     def paintEvent(self, _):
         theme = self.theme
         if theme is None:
@@ -168,6 +171,13 @@ class GlassPopup(QWidget):
     """
 
     def __init__(self, theme: Theme, parent=None, flags=Qt.Popup):
+        """Builds the popup with an empty panel.
+
+        Args:
+            theme: The theme to draw in.
+            parent: The widget that owns the popup.
+            flags: The window flags; the popup is always frameless.
+        """
         super().__init__(parent, flags | Qt.FramelessWindowHint)
         self.theme = theme
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -198,6 +208,7 @@ class GlassPopup(QWidget):
                                               self.theme.acrylic_saturation)
         motion.pop_in(self, on_done=self._intro.hand_over if self._intro else None)
 
+    @override
     def paintEvent(self, _):
         if self._intro is not None:
             p = QPainter(self)
@@ -277,6 +288,13 @@ class MiniCalendar(QWidget):
     SLIDE_DISTANCE = 1.0  # Fraction of the width: months sit side by side and never overlap.
 
     def __init__(self, theme: Theme, selected: date, parent=None):
+        """Builds the calendar on the month of the selected day.
+
+        Args:
+            theme: The theme to draw in.
+            selected: The day shown as selected.
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.theme = theme
         self.selected = selected
@@ -391,6 +409,7 @@ class MiniCalendar(QWidget):
         return None
 
     # --- Events --------------------------------------------------------------
+    @override
     def mouseMoveEvent(self, e):
         day = self._date_at(e.position())
         if day != self.hover:
@@ -404,10 +423,12 @@ class MiniCalendar(QWidget):
         self._hover_level = v
         self.update()
 
+    @override
     def leaveEvent(self, e):
         self.hover = None
         self.update()
 
+    @override
     def mousePressEvent(self, e):
         day = self._date_at(e.position())
         if day:
@@ -506,6 +527,12 @@ class HalfHourTimeEdit(QTimeEdit):
     dayChanged = Signal(int)
 
     def __init__(self, time: QTime, parent=None):
+        """Builds the field.
+
+        Args:
+            time: The time to start with.
+            parent: The widget it sits in.
+        """
         super().__init__(time, parent)
         self.hover_color = QColor(0, 0, 0, 0)
         self._hovered = False
@@ -522,20 +549,24 @@ class HalfHourTimeEdit(QTimeEdit):
         duration = motion.HoverFx.IN_MS if target > self._level else motion.HoverFx.OUT_MS
         self._tween = motion.ease_attr(self, "_level", target, duration)
 
+    @override
     def enterEvent(self, e):
         super().enterEvent(e)
         self._hovered = True
         self._ease()
 
+    @override
     def leaveEvent(self, e):
         super().leaveEvent(e)
         self._hovered = False
         self._ease()
 
+    @override
     def focusInEvent(self, e):
         super().focusInEvent(e)
         self._ease()
 
+    @override
     def focusOutEvent(self, e):
         super().focusOutEvent(e)
         self._ease()

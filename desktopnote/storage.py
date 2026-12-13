@@ -69,6 +69,11 @@ class Store:
     """
 
     def __init__(self, path: Path | None = None) -> None:
+        """Sets up the store; load() reads the file.
+
+        Args:
+            path: The JSON file; ``notes.json`` in data_dir() if not given.
+        """
         self.path = path or data_dir() / "notes.json"
         self.notes: list[Note] = []
         self.settings = Settings()

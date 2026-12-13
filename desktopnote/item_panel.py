@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QTextEdit, QToolButton, QVBoxLayout, QWidget
 
 from . import icons, md_edit, motion
+from .compat import override
 from .controls import bar_button
 from .history import ItemState, State
 from .i18n import tr
@@ -75,6 +76,12 @@ class ItemPanel(NoteWindow):
     mergeRequested = Signal(object)
 
     def __init__(self, owner: NoteWindow, item: Item):
+        """Builds the panel of an item, not shown yet.
+
+        Args:
+            owner: The note the item belongs to.
+            item: The item, shared with the note; ``item.panel`` holds the panel's geometry.
+        """
         self.owner, self.item = owner, item
         x, y, w, h = item.panel
         note = Note(x=x, y=y, w=w, h=h, tint=owner.note.tint, pinned=owner.note.pinned, items=[item], id=item.id)
@@ -122,12 +129,14 @@ class ItemPanel(NoteWindow):
                   + self.mode_slot.width() + BAR_CONTROL)
         self.setMinimumWidth(max(MIN_SIZE.width(), needed))
 
+    @override
     def retranslate(self) -> None:
         super().retranslate()
         self.btn_merge.setToolTip(tr("panel.merge"))
         for button, _icon, key in self._formats:
             button.setToolTip(tr(key))
 
+    @override
     def apply_theme(self, theme) -> None:
         super().apply_theme(theme)
         self.end_mark.theme = theme

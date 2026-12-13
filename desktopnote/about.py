@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, icons, motion, win_effects
+from .compat import override
 from .glass import GlassWindow
 from .i18n import tr
 from .note_window import NoteWindow
@@ -71,6 +72,11 @@ class TextButton(QAbstractButton):
     width_eased = Signal()
 
     def __init__(self, parent: QWidget):
+        """Builds the button, with no text yet.
+
+        Args:
+            parent: The widget it sits in.
+        """
         super().__init__(parent)
         self.setProperty("hoverFx", False)  # Draws its own hover colour, not HoverFx's background.
         self.setCursor(Qt.PointingHandCursor)
@@ -258,15 +264,18 @@ class TextButton(QAbstractButton):
             on = self.isEnabled() and self.underMouse()
             self._hover_to(1.0 if on else 0.0, motion.HoverFx.IN_MS if on else motion.HoverFx.OUT_MS)
 
+    @override
     def enterEvent(self, e):
         super().enterEvent(e)
         if self.isEnabled():
             self._hover_to(1.0, motion.HoverFx.IN_MS)
 
+    @override
     def leaveEvent(self, e):
         super().leaveEvent(e)
         self._hover_to(0.0, motion.HoverFx.OUT_MS)
 
+    @override
     def paintEvent(self, _):
         level = self._hover_level
         if self.isDown():
@@ -347,6 +356,12 @@ class AboutWindow(GlassWindow):
     """
 
     def __init__(self, theme: Theme, updates: UpdateFlow):
+        """Builds the window, not shown yet.
+
+        Args:
+            theme: The theme to draw in.
+            updates: The update flow that Check for Updates runs.
+        """
         super().__init__(theme)
         self.closing = False
         self._updates = updates
@@ -544,10 +559,12 @@ class AboutWindow(GlassWindow):
         self.btn_update.flush_waiting()
         super().hideEvent(e)
 
+    @override
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.btn_close.move(self.width() - CLOSE_PX - CLOSE_INSET, CLOSE_INSET)
 
+    @override
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:
             self.dismiss(hand_over=True)
@@ -559,6 +576,7 @@ class AboutWindow(GlassWindow):
         if e.button() == Qt.LeftButton and self.windowHandle() is not None:
             self.windowHandle().startSystemMove()
 
+    @override
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)

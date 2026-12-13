@@ -81,6 +81,7 @@ class FirstPaint(QObject):
     """Event filter that records in marks["paint"] when the first NoteWindow paints."""
 
     def eventFilter(self, obj, ev):
+        """Records the time of the first NoteWindow paint; lets every event through."""
         if ev.type() == QEvent.Paint and type(obj).__name__ == "NoteWindow" and "paint" not in marks:
             marks["paint"] = time.perf_counter()
         return False
