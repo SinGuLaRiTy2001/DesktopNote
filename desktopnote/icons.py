@@ -242,7 +242,7 @@ def menu_icon(name: str, color: str, disabled_color: str | None = None) -> QIcon
     return qicon
 
 
-def inline_img(name: str, color: str, size: int = 16, lift: float = 0.0) -> str:
+def inline_img(name: str, color: str, size: int = 16, lift: float = 0.0, dpr: float | None = None) -> str:
     """Returns an <img> tag embedding the icon, for use inside rich-text labels.
 
     Args:
@@ -251,8 +251,10 @@ def inline_img(name: str, color: str, size: int = 16, lift: float = 0.0) -> str:
         size: Edge length in logical pixels.
         lift: Logical pixels (in half steps) the glyph is raised above where
             vertical-align: middle would put it.
+        dpr: Pixel density of the label's screen; defaults to render_dpr(). Pass it: a label
+            scales the image without smoothing, so only an image made for its screen stays true.
     """
-    return _inline_img(name, color, size, lift, render_dpr())
+    return _inline_img(name, color, size, lift, dpr or render_dpr())
 
 
 @lru_cache(maxsize=32)
@@ -269,8 +271,11 @@ def _inline_img(name: str, color: str, size: int, lift: float, dpr: float) -> st
     buffer.open(QIODevice.WriteOnly)
     img.toImage().save(buffer, "PNG")
     data = base64.b64encode(bytes(buffer.data())).decode()
-    height = size + pad / dpr
-    return f'<img src="data:image/png;base64,{data}" width="{size}" height="{height:g}" style="vertical-align: middle">'
+    # The image's exact size in logical pixels, so the label draws it 1:1: scaled, even by 19 to
+    # 18.75 device pixels, it loses whole rows and columns of the glyph.
+    width, height = img.width() / dpr, img.height() / dpr
+    return (f'<img src="data:image/png;base64,{data}" width="{width:.4g}" height="{height:.4g}" '
+            'style="vertical-align: middle">')
 
 
 def dot(fill: str | None, ring: str, size: int = MENU_ICON) -> QIcon:

@@ -28,6 +28,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   longer looks smaller.
 - At 125 % display scaling, some menu separators looked thicker than others and ran over the
   menu's border; they are now all alike, as in the tray menu.
+- At 125 % or 150 % display scaling, the pencil in an empty note's hint looked distorted.
 
 ## [1.0.0] - 2026-12-12
 

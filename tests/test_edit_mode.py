@@ -2,13 +2,16 @@
 
 Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
+import base64
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from PySide6.QtGui import QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -67,6 +70,13 @@ class EditModeTest(unittest.TestCase):
         self.assertFalse(self.win.btn_done.isVisible())
         self.assertEqual(self.win.btn_edit.geometry().right(), self.win.mode_slot.rect().right(),
                          "the pencil stays put")
+
+    def test_the_hint_pencil_is_drawn_one_to_one(self):
+        tag = re.search(r'src="data:image/png;base64,([^"]+)" width="([\d.]+)"', self.win.placeholder.text())
+        image = QImage.fromData(base64.b64decode(tag.group(1)))
+        dpr = self.win.devicePixelRatioF()
+        self.assertEqual(round(float(tag.group(2)) * dpr), image.width(),
+                         "made for the note's screen: the label scales images without smoothing")
 
     def test_the_hint_cross_fades_in_place(self):
         view, edit = self.win.placeholder, self.win.placeholder_edit

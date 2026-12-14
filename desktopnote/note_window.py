@@ -515,7 +515,8 @@ class NoteWindow(GlassWindow):
         self.placeholder_edit.setText(html.escape(tr("note.placeholder_edit")))
         icon_scale = 1 + (self.text_scale - 1) * ItemRow.ICON_FOLLOW  # Grows with the hint's text.
         # Lifted onto the middle of the hint's text.
-        pencil = icons.inline_img("pencil", self.theme.secondary, round(15 * icon_scale), lift=2.0)
+        pencil = icons.inline_img("pencil", self.theme.secondary, round(15 * icon_scale), lift=2.0,
+                                  dpr=self.devicePixelRatioF())
         self.placeholder.setText(html.escape(tr("note.placeholder_view")).replace("{icon}", pencil))
 
     @staticmethod
@@ -1725,6 +1726,12 @@ class NoteWindow(GlassWindow):
             ev.ignore()  # The note's undo, not the editor's own.
             return True
         return super().eventFilter(obj, ev)
+
+    @override
+    def event(self, e):
+        if e.type() == QEvent.DevicePixelRatioChange:  # Moved to a screen of another scaling.
+            self._update_placeholder()
+        return super().event(e)
 
     @override
     def moveEvent(self, e):
