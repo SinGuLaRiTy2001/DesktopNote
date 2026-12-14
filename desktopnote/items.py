@@ -34,8 +34,10 @@ from PySide6.QtGui import (
     QPalette,
     QPen,
     QPixmap,
+    QTextBlockFormat,
     QTextCursor,
     QTextDocument,
+    QTextFormat,
     QTextOption,
 )
 from PySide6.QtWidgets import (
@@ -60,6 +62,7 @@ from .theme import BODY_PT, CONTROL_RADIUS, DUE_PT, FIELD_RADIUS, LIFTED_ALPHA, 
 
 DOC_MARGIN = 2  # Px between an item editor's edge and its text.
 CODE_PAD = 8  # Px from a code box's sides to its code: about the room a hidden fence leaves above and below.
+CODE_GAP = 6  # Px between a code box and the text above or below it.
 MAX_LINES = 10  # Lines an item shows in a note while it is not edited, unless expanded.
 FADE_LINES = 1.2  # The cut-off text fades out over this many lines.
 
@@ -181,9 +184,14 @@ class AutoTextEdit(QTextEdit):
         """Styles Markdown in the text: all of it, or only the inline styles if not ``full``."""
         self._markdown = md_edit.MarkdownHighlighter(self.document(), full)
         self._markdown.codeLinesChanged.connect(self._inset_code)
+        self.textChanged.connect(self._inset_code)  # Text added before or after a block needs room.
 
     def _inset_code(self) -> None:
-        """Insets the lines of fenced code, fences included, from the sides of their code box."""
+        """Insets fenced code, fences included, in its box, and keeps room around the box.
+
+        Lines outside code carry no block format at all: Qt's Enter on an empty line with one
+        clears the format instead of starting a new line.
+        """
         doc = self.document()
         cursor = QTextCursor(doc)
         quiet = self.blockSignals(True)  # The text is unchanged: no edit to report.
@@ -191,16 +199,42 @@ class AutoTextEdit(QTextEdit):
         block = doc.begin()
         while block.isValid():
             state = max(0, block.userState())
-            margin = CODE_PAD if inside or state else 0
-            fmt = block.blockFormat()
-            if fmt.leftMargin() != margin:
-                fmt.setLeftMargin(margin)
-                fmt.setRightMargin(margin)
+            opens, closes = bool(state) and not inside, inside and not state
+            wanted = {
+                QTextFormat.BlockLeftMargin: CODE_PAD if inside or state else 0,
+                QTextFormat.BlockRightMargin: CODE_PAD if inside or state else 0,
+                QTextFormat.BlockTopMargin: CODE_GAP if opens and block.previous().isValid() else 0,
+                QTextFormat.BlockBottomMargin: CODE_GAP if closes and block.next().isValid() else 0,
+            }
+            fmt = QTextBlockFormat(block.blockFormat())
+            for prop, value in wanted.items():
+                if value:
+                    fmt.setProperty(prop, float(value))
+                else:
+                    fmt.clearProperty(prop)
+            if fmt != block.blockFormat():
                 cursor.setPosition(block.position())
                 cursor.setBlockFormat(fmt)
             inside = bool(state)
             block = block.next()
         self.blockSignals(quiet)
+
+    def _new_code_line(self) -> bool:
+        """Starts a new line inside fenced code, keeping its inset; True if the caret is in code.
+
+        Qt's own Enter would clear an empty code line's inset instead, which comes straight back,
+        so the key would seem to do nothing.
+        """
+        cursor = self.textCursor()
+        if not cursor.blockFormat().hasProperty(QTextFormat.BlockLeftMargin):
+            return False
+        cursor.beginEditBlock()
+        cursor.removeSelectedText()
+        cursor.insertBlock()
+        cursor.endEditBlock()
+        self.setTextCursor(cursor)
+        self.ensureCursorVisible()
+        return True
 
     def _reveal_marks(self) -> None:
         """Shows the Markdown marks while the text is edited and focused, else hides them."""
@@ -301,7 +335,8 @@ class AutoTextEdit(QTextEdit):
             state = max(0, block.userState())
             if inside or state:
                 rect = layout.blockBoundingRect(block)
-                span = (rect.top() if span is None else span[0], rect.bottom())
+                fmt = block.blockFormat()  # The room around the box is not part of it.
+                span = (rect.top() + fmt.topMargin() if span is None else span[0], rect.bottom() - fmt.bottomMargin())
             elif span is not None:
                 blocks.append(span)
                 span = None
@@ -571,7 +606,7 @@ class AutoTextEdit(QTextEdit):
             command()
             return True
         if e.key() in (Qt.Key_Return, Qt.Key_Enter) and not mods and self._markdown.full:
-            return md_edit.continue_list(self)
+            return md_edit.continue_list(self) or self._new_code_line()
         return False
 
 

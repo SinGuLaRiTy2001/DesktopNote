@@ -15,7 +15,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTextEdit  # noqa: E402
 
 from desktopnote import code_highlight, markdown, md_edit, motion  # noqa: E402
-from desktopnote.items import CODE_PAD  # noqa: E402
+from desktopnote.items import CODE_GAP, CODE_PAD  # noqa: E402
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
 from desktopnote.theme import CODE_COLORS, DARK, LIGHT  # noqa: E402
@@ -280,8 +280,10 @@ class NoteMarkdownTest(unittest.TestCase):
         layout = row.editor.document().documentLayout()
         block = row.editor.document().findBlockByNumber
         rect = lambda n: layout.blockBoundingRect(block(n))  # noqa: E731
-        expected = [(rect(1).top(), rect(3).bottom()), (rect(5).top(), rect(6).bottom())]
-        self.assertEqual(row.editor.code_blocks(), expected, "the second fence is still open at the end")
+        expected = [(rect(1).top() + CODE_GAP, rect(3).bottom() - CODE_GAP),
+                    (rect(5).top() + CODE_GAP, rect(6).bottom())]
+        self.assertEqual(row.editor.code_blocks(), expected,
+                         "room around each box, none after the second: its fence is still open at the end")
         row.editor.setPlainText("No code")
         self.assertEqual(row.editor.code_blocks(), [])
 
@@ -346,6 +348,23 @@ class NoteMarkdownTest(unittest.TestCase):
         todo.focus_editor()
         QTest.keyClick(todo.editor, Qt.Key_Return)
         self.assertEqual(len(self.win.rows), 3, "Enter in a to-do still adds an item")
+
+    def test_enter_adds_lines_in_and_after_code(self):
+        self.win.set_editing(True)
+        row = self.win.rows[0]
+        row.editor.setPlainText("```\ncode\n```")
+        row.focus_editor()
+        cursor = row.editor.textCursor()
+        cursor.setPosition(len("```\ncode"))
+        row.editor.setTextCursor(cursor)
+        for _ in range(2):
+            QTest.keyClick(row.editor, Qt.Key_Return)
+        self.assertEqual(row.item.text, "```\ncode\n\n\n```", "empty lines go on at the end of the code")
+        cursor.movePosition(cursor.MoveOperation.End)
+        row.editor.setTextCursor(cursor)
+        for _ in range(2):
+            QTest.keyClick(row.editor, Qt.Key_Return)
+        self.assertEqual(row.item.text, "```\ncode\n\n\n```\n\n", "one Enter, one line after the block too")
 
     def test_rows_sit_centred_in_the_note(self):
         for row in self.win.rows:
