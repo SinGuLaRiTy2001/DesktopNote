@@ -675,7 +675,7 @@ class Ghost(QWidget):
 
     @classmethod
     def play(cls, pixmap: QPixmap, geometry: QRect, radius: float, duration: int, opacity: float = 1.0,
-             shrink: float = 0.04) -> None:
+             shrink: float = 0.04, under: bool = False) -> None:
         """Shows pixmap at geometry and fades it out, using a pooled ghost window.
 
         Args:
@@ -685,12 +685,17 @@ class Ghost(QWidget):
             duration: Length of the fade in milliseconds.
             opacity: Starting opacity.
             shrink: Fraction of the size lost by the end of the fade.
+            under: Whether it fades under the ghosts still fading, as a window closed from its own
+                menu does under the menu's.
         """
         ghost = cls._idle.pop() if cls._idle else cls()
         cls._busy.add(ghost)
         ghost._pm, ghost._radius, ghost._opacity, ghost._t, ghost._shrink = pixmap, radius, opacity, 0.0, shrink
         ghost.setGeometry(geometry)
         ghost.raise_()
+        if under:
+            for other in cls._busy - {ghost}:
+                other.raise_()
         ghost.repaint()  # Synchronous, so it is on screen before the real window disappears.
         ghost._tween.duration = duration
         ghost._tween.start()

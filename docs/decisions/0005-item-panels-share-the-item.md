@@ -1,6 +1,6 @@
 # 0005. An item panel shows the note's own item
 
-- Status: Accepted
+- Status: Superseded by [0007](0007-item-panels-act-as-notes.md)
 - Date: 2026-12-13
 
 ## Context

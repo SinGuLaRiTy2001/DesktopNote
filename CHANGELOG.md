@@ -11,14 +11,19 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Text items also take headings, lists, quotes and code blocks, shaded and coloured by language.
   `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X` and `Ctrl+K` format the selection.
 - Item panels: drag an item out of its note to open it in a panel of its own, with buttons that
-  format the text and add code blocks while editing. The note keeps a link to the panel, and panels reopen after a
-  restart.
+  format the text and add code blocks and pictures while editing. The note keeps a link to the
+  panel, and panels reopen after a restart. Panels hide at a screen edge like notes.
+- Pictures in text items: paste one, paste or drop a picture file, or add it from a panel. It
+  fits the item's width; click it to see it larger, then drag, resize or scroll to zoom.
+  Right-click it to copy, save or close it; it stays on top while its note does, snaps like a
+  note and hides at a screen edge.
 - A long item shows its first ten lines in a note; click it to unfold the rest in place.
 
 ### Changed
 
 - The scroll bar shortens against the edge while a list bounces at its top or end, and a note
   whose items all fit bounces too.
+- The scroll bar sits closer to the note's edge, clear of the items.
 
 ### Fixed
 
@@ -30,6 +35,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   menu's border; they are now all alike, as in the tray menu.
 - At 125 % or 150 % display scaling, the pencil in an empty note's hint looked distorted.
 - An item's hover highlight keeps as far from the note's right edge as from its left.
+- Dragging a note or panel onto a monitor with another display scale no longer makes it flicker
+  between the two sizes.
 
 ## [1.0.0] - 2026-12-12
 

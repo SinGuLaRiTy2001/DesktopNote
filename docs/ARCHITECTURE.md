@@ -47,8 +47,8 @@ flowchart LR
 | Area | Modules |
 | --- | --- |
 | Start-up and control | `__main__.py`, `app.py`, `instance.py` |
-| Notes on screen | `note_window.py`, `item_panel.py`, `items.py`, `glass.py`, `motion.py` |
-| Editing | `history.py`, `selection.py`, `reorder.py`, `markdown.py`, `md_edit.py`, `code_highlight.py` |
+| Notes on screen | `note_window.py`, `item_panel.py`, `items.py`, `image_view.py`, `glass.py`, `motion.py` |
+| Editing | `history.py`, `selection.py`, `reorder.py`, `markdown.py`, `md_edit.py`, `code_highlight.py`, `images.py` |
 | Finding | `search.py`, `search_ui.py` |
 | Placing notes | `snapping.py`, `docking.py` |
 | Menus, popups and controls | `menus.py`, `popups.py`, `controls.py`, `about.py` |

@@ -158,6 +158,18 @@ class ItemPanelTest(unittest.TestCase):
         self.assertFalse(row.del_btn.isVisible())
         self.assertFalse(any(b.isVisible() for b in (panel.btn_text, panel.btn_todo, panel.btn_more)))
 
+    def test_enter_starts_a_new_line_in_a_to_do(self):
+        panel = self.tear()
+        panel.set_editing(True)
+        row = panel.rows[0]
+        row.focus_editor()
+        cursor = row.editor.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        row.editor.setTextCursor(cursor)
+        QTest.keyClick(row.editor, Qt.Key_Return)
+        self.assertEqual(row.item.text, "**Buy** milk\nand bread\n")
+        self.assertEqual(len(panel.rows), 1)
+
     def test_merging_back_closes_the_panel_and_shows_the_item(self):
         row = self.win.rows[1]
         panel = self.tear()
@@ -181,6 +193,15 @@ class ItemPanelTest(unittest.TestCase):
         panel = self.win.panels[self.note.items[2].id]
         self.assertEqual(panel.geometry().getRect(), (700, 300, 320, 200))
         self.assertTrue(self.win.rows[2].linked)
+
+    def test_a_panel_remembers_the_edge_it_hides_at(self):
+        panel = self.tear()
+        item = self.win.rows[1].item
+        panel.note.dock = "right"  # As the dock sets it when the panel is let go in an edge.
+        panel._sync_geometry()
+        self.assertEqual(item.panel_dock, "right")
+        self.win.merge_panel(panel)
+        self.assertEqual((item.panel, item.panel_dock), (None, ""), "back in its note, nothing is hidden")
 
     def test_the_panel_follows_the_note(self):
         panel = self.tear()
@@ -255,8 +276,9 @@ class PanelDataTest(unittest.TestCase):
     """The panel geometry is saved with its item."""
 
     def test_round_trip(self):
-        item = Item(text="x", panel=[1, 2, 300, 200])
-        self.assertEqual(Item.from_dict(item.to_dict()).panel, [1, 2, 300, 200])
+        item = Item(text="x", panel=[1, 2, 300, 200], panel_dock="left")
+        again = Item.from_dict(item.to_dict())
+        self.assertEqual((again.panel, again.panel_dock), ([1, 2, 300, 200], "left"))
 
     def test_an_invalid_geometry_is_dropped(self):
         for value in ([1, 2, 3], [1, 2, 3, "4"], [1, 2, 3, 4.5], "1,2,3,4"):

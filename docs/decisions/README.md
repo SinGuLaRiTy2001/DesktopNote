@@ -12,7 +12,9 @@ reconstructed from the code and its documentation.
 | [0002](0002-notes-in-one-json-file.md) | Notes and settings live in one JSON file |
 | [0003](0003-single-instance-carries-the-cli.md) | One instance per user, which also carries the command line |
 | [0004](0004-portable-app-with-journaled-updates.md) | A portable app, updated by a journaled script |
-| [0005](0005-item-panels-share-the-item.md) | An item panel shows the note's own item |
+| [0005](0005-item-panels-share-the-item.md) | An item panel shows the note's own item (superseded by 0007) |
+| [0006](0006-images-as-files-beside-the-notes.md) | Pictures are files beside the notes |
+| [0007](0007-item-panels-act-as-notes.md) | An item panel shows the note's own item and acts as a note |
 
 ## Template
 

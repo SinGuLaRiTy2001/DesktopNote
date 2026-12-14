@@ -15,7 +15,7 @@ from PySide6.QtGui import QCursor, QDesktopServices, QFont, QGuiApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidgetAction
 
-from . import __version__, commands, i18n, icons, motion, win_effects
+from . import __version__, commands, i18n, icons, images, motion, win_effects
 from .about import AboutWindow
 from .controls import SegmentedControl, TextSizeSlider
 from .dates import default_due, reminder_state
@@ -111,6 +111,7 @@ class DesktopNoteApp:
             with store.locked():
                 store.load()
         self.store = store
+        images.clean(store.path.parent)  # Before anything is edited: undo starts empty.
         settings = self.store.settings
         settings.text_scale = nearest_text_scale(settings.text_scale)  # The steps may have changed since it was saved.
         if settings.first_run:
@@ -375,7 +376,10 @@ class DesktopNoteApp:
             else:
                 win.bring_to_front()
             for panel in win.panels.values():
-                panel.bring_to_front()
+                if panel.dock.edge:
+                    panel.dock.reveal(hold=True)
+                else:
+                    panel.bring_to_front()
 
     def focus_note(self, note_id: str) -> None:
         """Brings one note to the front, activates it and flashes it."""

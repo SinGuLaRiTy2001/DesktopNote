@@ -7,7 +7,7 @@ import struct
 from functools import lru_cache
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 # --- SVG sources -------------------------------------------------------------
@@ -78,6 +78,10 @@ _PATHS: dict[str, str] = {
         f'<path {_STROKE} d="M9.5 7h10M9.5 12h10M9.5 17h10"/>'
     ),
     "code": f'<path {_STROKE} d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.4 5.5l-2.8 13"/>',
+    "image": (
+        f'<rect {_STROKE} x="3.5" y="4.5" width="17" height="15" rx="3"/><circle {_STROKE} cx="9" cy="9.5" r="1.6"/>'
+        f'<path {_STROKE} d="M4 17.5l5-4.5 3.5 3 3-2.5 4.5 4"/>'
+    ),
     "link": (
         f'<path {_STROKE} d="M10.2 13.8a3.9 3.9 0 0 0 5.5 0l3-3a3.9 3.9 0 0 0-5.5-5.5l-1.2 1.2'
         f'M13.8 10.2a3.9 3.9 0 0 0-5.5 0l-3 3a3.9 3.9 0 0 0 5.5 5.5l1.2-1.2"/>'
@@ -109,6 +113,10 @@ _PATHS: dict[str, str] = {
         '<circle cx="12" cy="7.8" r="1.15" fill="{c}"/>'
     ),
     "xmark": f'<path {_STROKE} d="M7 7l10 10M17 7L7 17"/>',
+    "save": (
+        f'<path {_STROKE} d="M12 4v11M7.5 10.5 12 15l4.5-4.5'
+        f'M4.5 15v2.5a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5V15"/>'
+    ),
     "cut": (
         f'<circle {_STROKE} cx="6.5" cy="17.5" r="2.6"/><circle {_STROKE} cx="17.5" cy="17.5" r="2.6"/>'
         f'<path {_STROKE} d="M8.4 15.6L17.5 4M15.6 15.6L6.5 4"/>'
@@ -341,3 +349,28 @@ def app_icon() -> QIcon:
 
 
 ICON_SIZE = QSize(18, 18)  # Icon size of a note's tool buttons.
+
+# The zoom cursor: the search icon's lens with a plus, black on a white outline as Windows draws
+# its own cursors, so it shows on dark and light pictures. 24 logical px, near a system cursor.
+_ZOOM = '<path {s} d="M15 15l5.5 5.5M10.5 7.5v6M7.5 10.5h6"/><circle {s} cx="10.5" cy="10.5" r="6.5"/>'
+_ZOOM_SVG = "".join((
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">',
+    _ZOOM.replace("{s}", _stroke(4.2).replace("{c}", "#ffffff")),
+    _ZOOM.replace("{s}", _stroke(1.8).replace("{c}", "#000000")),
+    "</svg>",
+))
+ZOOM_CURSOR_SIZE = 24
+
+
+@lru_cache(maxsize=1)
+def zoom_cursor() -> QCursor:
+    """Returns the cursor shown over a picture that a click enlarges, its hotspot in the lens."""
+    dpr = render_dpr()
+    pm = QPixmap(int(ZOOM_CURSOR_SIZE * dpr), int(ZOOM_CURSOR_SIZE * dpr))
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    QSvgRenderer(QByteArray(_ZOOM_SVG.encode())).render(p, QRectF(0, 0, pm.width(), pm.height()))
+    p.end()
+    pm.setDevicePixelRatio(dpr)
+    return QCursor(pm, 10, 10)  # The lens centre, at (10.5, 10.5) of 24.

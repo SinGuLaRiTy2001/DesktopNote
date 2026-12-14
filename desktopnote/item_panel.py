@@ -18,15 +18,17 @@ from .models import Item, Note
 from .note_window import MIN_SIZE, NoteWindow
 from .theme import BAR_CONTROL, Theme
 
-# The formatting buttons: icon, tooltip key and command. Lists and code blocks are for text items only.
+# The formatting buttons: icon, tooltip key and command. Lists, code blocks and images are for text items only.
 FORMATS = (
     ("bold", "format.bold", lambda edit: md_edit.toggle_inline(edit, "**")),
     ("italic", "format.italic", lambda edit: md_edit.toggle_inline(edit, "*")),
     ("strike", "format.strike", lambda edit: md_edit.toggle_inline(edit, "~~")),
     ("list", "format.list", lambda edit: md_edit.toggle_prefix(edit, "bullet")),
     ("code", "format.code", md_edit.toggle_code_block),
+    ("image", "format.image", md_edit.choose_images),
     ("link", "format.link", md_edit.insert_link),
 )
+BLOCK_FORMATS = ("list", "code", "image")
 
 
 class _EndMark(QWidget):
@@ -85,7 +87,8 @@ class ItemPanel(NoteWindow):
         """
         self.owner, self.item = owner, item
         x, y, w, h = item.panel
-        note = Note(x=x, y=y, w=w, h=h, tint=owner.note.tint, pinned=owner.note.pinned, items=[item], id=item.id)
+        note = Note(x=x, y=y, w=w, h=h, tint=owner.note.tint, pinned=owner.note.pinned, items=[item], id=item.id,
+                    dock=item.panel_dock)
         super().__init__(note, owner.theme, owner.soon_minutes, owner.text_scale)
         self.notes_source = lambda: self.owner.notes_source()
 
@@ -111,7 +114,7 @@ class ItemPanel(NoteWindow):
             button.hide()
             lay.insertWidget(index, button)
             self._formats.append((button, icon, key))
-            if icon in ("list", "code") and self.item.type != "text":
+            if icon in BLOCK_FORMATS and self.item.type != "text":
                 continue  # To-dos and reminders take inline styles only.
             fx = motion.ShiftFade(button)
             button.setGraphicsEffect(fx)
@@ -161,6 +164,7 @@ class ItemPanel(NoteWindow):
         row = super()._add_row(item, index)
         row.highlight = row.liftable = row.deletable = False  # Alone in the panel, it needs no box.
         row.editor.set_max_lines(0)  # The panel shows the whole item.
+        row.editor.submit_on_enter = False  # Enter starts a new line: there is no next item to start.
         self.content_lay.removeWidget(self.end_mark)
         self.content_lay.insertWidget(self.content_lay.count() - 1, self.end_mark)  # Under the row.
         return row
@@ -215,10 +219,8 @@ class ItemPanel(NoteWindow):
         pass  # Nothing is deleted here.
 
     # --- Window --------------------------------------------------------------
-    def _hide_edge(self) -> str:
-        return ""  # Panels do not hide at screen edges.
-
     def _sync_geometry(self) -> None:
         super()._sync_geometry()
         note = self.note
         self.item.panel = [note.x, note.y, note.w, note.h]
+        self.item.panel_dock = note.dock

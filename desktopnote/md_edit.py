@@ -14,10 +14,11 @@ from PySide6.QtGui import (
     QTextDocument,
     QTextFormat,
 )
-from PySide6.QtWidgets import QTextEdit
+from PySide6.QtWidgets import QFileDialog, QTextEdit
 
-from . import code_highlight, markdown, motion
+from . import code_highlight, images, markdown, motion
 from .compat import override
+from .i18n import tr
 from .theme import CODE_COLORS, CODE_FAMILIES
 
 HEADING_SCALE = {"h1": 1.35, "h2": 1.18, "h3": 1.0}  # Heading sizes over the body text; all are bold.
@@ -28,6 +29,7 @@ IN_FENCE = 1
 HIDDEN_PT = 0.1  # Hidden marks: this small, they take no width and leave the line height as it is.
 FENCE_ROOM = 0.4  # Hidden fence lines keep this share of the body size: room above and below code.
 ITALIC_ROOM = 0.18  # Space after an italic run, in widths of an "n", so its slant clears what follows.
+IMAGE_SOURCE = QTextFormat.UserProperty + 1  # Block format property: the path of the image a line shows.
 
 
 class MarkdownHighlighter(QSyntaxHighlighter):
@@ -37,8 +39,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     hidden, taking no room, and only the styled text shows. List markers always show.
 
     Signals:
-        codeLinesChanged: Emitted, once the styling has settled, when lines have started or
-            stopped being fenced code (fences included).
+        blocksChanged: Emitted, once the styling has settled, when lines have started or
+            stopped being fenced code (fences included) or images, or show another image.
 
     Attributes:
         full: Whether block syntax applies (text items) or only inline styles (to-dos, reminders).
@@ -47,7 +49,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             in or shrink away.
     """
 
-    codeLinesChanged = Signal()
+    blocksChanged = Signal()
 
     def __init__(self, document: QTextDocument, full: bool):
         """Styles the Markdown in a document.
@@ -61,7 +63,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self.revealed = False
         self.reveal = 0.0
         self._reveal_tween: motion.Tween | None = None
-        self._code_check_queued = False
+        self._block_check_queued = False
         self._mark = QColor()
         self._quote = QColor()
         self._dark = False
@@ -120,10 +122,13 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 role.add("fence line")
         self.setCurrentBlockState(IN_FENCE + lang * code_highlight.STATES + code_state if after else 0)
         in_code = bool(before or after)
-        if in_code != (self.currentBlock().blockFormat().leftMargin() > 0) and not self._code_check_queued:
-            # Block formats cannot change while a block is styled: the editor insets them afterwards.
-            self._code_check_queued = True
-            QTimer.singleShot(0, self, self._report_code_lines)
+        image = (markdown.image_source(text) if self.full and not before else None) or ""
+        fmt = self.currentBlock().blockFormat()
+        if ((in_code != (fmt.leftMargin() > 0) or image != fmt.stringProperty(IMAGE_SOURCE))
+                and not self._block_check_queued):
+            # Block formats cannot change while a block is styled: the editor lays them out afterwards.
+            self._block_check_queued = True
+            QTimer.singleShot(0, self, self._report_blocks)
         if not spans:
             return
         for span in spans:
@@ -138,9 +143,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                     self.setFormat(start, i - start, self._format(frozenset(roles[start])))
                 start = i
 
-    def _report_code_lines(self) -> None:
-        self._code_check_queued = False
-        self.codeLinesChanged.emit()
+    def _report_blocks(self) -> None:
+        self._block_check_queued = False
+        self.blocksChanged.emit()
 
     def _format(self, roles: frozenset) -> QTextCharFormat:
         """Returns the character format of a run with the given roles, as far revealed as the marks are."""
@@ -337,6 +342,37 @@ def toggle_code_block(edit: QTextEdit) -> None:
     cursor.endEditBlock()
     _select(cursor, start + shift, end + shift)
     edit.setTextCursor(cursor)
+
+
+def insert_images(edit: QTextEdit, sources: list[str]) -> None:
+    """Puts images at the caret, replacing any selection, each on a line of its own.
+
+    Args:
+        edit: The editor.
+        sources: The images' paths, as images.store_image or images.store_file return them.
+    """
+    if not sources:
+        return
+    cursor = edit.textCursor()
+    cursor.beginEditBlock()
+    cursor.removeSelectedText()
+    if not cursor.atBlockStart():
+        cursor.insertBlock()
+    cursor.insertText("\n".join(f"![]({source})" for source in sources))
+    if not cursor.atBlockEnd():  # Text after the caret moves to a line of its own.
+        cursor.insertBlock()
+        cursor.movePosition(QTextCursor.PreviousCharacter)
+    cursor.endEditBlock()
+    edit.setTextCursor(cursor)
+
+
+def choose_images(edit: QTextEdit) -> None:
+    """Asks for picture files and puts them at the caret (see insert_images)."""
+    patterns = " ".join("*" + suffix for suffix in images.SUFFIXES)
+    files, _ = QFileDialog.getOpenFileNames(edit.window(), tr("image.choose"), "",
+                                            f"{tr('image.files')} ({patterns})")
+    edit.setFocus()
+    insert_images(edit, [source for source in map(images.store_file, files) if source])
 
 
 def continue_list(edit: QTextEdit) -> bool:

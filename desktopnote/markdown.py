@@ -4,8 +4,9 @@ Items store plain Markdown. The editor styles it in place (see md_edit.py), so e
 the text stays the same and search, selection and undo work on the text as typed.
 
 Text items take the full syntax: headings (#, ##, ###), bullet and numbered lists, quotes (>),
-fenced code (```), and the inline styles. To-dos and reminders take the inline styles only:
-**bold**, *italic*, ~~strike~~, `code`, [links](https://...) and bare web addresses.
+fenced code (```), images (``![text](path)`` alone on a line), and the inline styles. To-dos and
+reminders take the inline styles only: **bold**, *italic*, ~~strike~~, `code`,
+[links](https://...) and bare web addresses.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ class Span(NamedTuple):
         end: Index after its last character.
         role: "mark" (syntax to show faint), "bold", "italic", "strike", "code", "link",
             "h1", "h2", "h3", "quote", "bullet" (a list's marker) or "fence" (a line of fenced code).
+            An image's line is all "mark": the picture shows in its place.
     """
 
     start: int
@@ -35,6 +37,7 @@ _QUOTE = re.compile(r"> ?")
 _BULLET = re.compile(r"( *)([-*+]) +")
 _NUMBER = re.compile(r"( *)(\d{1,9})([.)]) +")
 
+_IMAGE = re.compile(r"\s*!\[[^\]\n]*\]\(([^)\s]+)\)\s*")
 _CODE = re.compile(r"(`+)(.+?)\1")
 _LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
 _URL = re.compile(r"https?://[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'\"]")
@@ -112,6 +115,8 @@ def line_spans(line: str, full: bool = True, in_fence: bool = False) -> tuple[li
         return [Span(0, len(line), "mark")], not in_fence
     if in_fence:
         return ([Span(0, len(line), "fence")] if line else []), True
+    if image_source(line):
+        return [Span(0, len(line), "mark")], False
     if m := _HEADING.match(line):
         role = "h" + str(len(m.group(1)))
         spans = [Span(0, m.end(), "mark")]
@@ -160,11 +165,20 @@ def plain(text: str) -> str:
     return "\n".join(lines)
 
 
+def image_source(line: str) -> str | None:
+    """Returns the path of the image a line shows, if the line is an image alone, or None."""
+    m = _IMAGE.fullmatch(line)
+    return m.group(1) if m else None
+
+
 def link_at(line: str, column: int) -> str | None:
     """Returns the web address of the link at a column of a line, or None.
 
     Only http, https and mailto addresses count, so a note never opens a file or another program.
+    An image's line holds no link.
     """
+    if image_source(line):
+        return None
     taken = [s for s in _CODE.finditer(line)]
     in_code = lambda m: any(c.start() <= m.start() < c.end() for c in taken)  # noqa: E731
     for m in _LINK.finditer(line):

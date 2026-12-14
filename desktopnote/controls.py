@@ -102,6 +102,7 @@ class OverlayScrollBar(QWidget):
     W = 10  # Hit width; the handle is drawn thinner, against the right edge.
     THIN, THICK = 4.0, 6.0
     MARGIN = 2
+    REACH = 2  # Px the indicator sits right of the area, nearer the window's edge.
     MIN_HANDLE = 28
     HOLD_MS, FADE_IN_MS, FADE_OUT_MS = 900, 120, 260
     SCROLL_MS = 220
@@ -118,8 +119,10 @@ class OverlayScrollBar(QWidget):
 
     def __init__(self, area: QScrollArea, theme: Theme):
         """Attaches the indicator to ``area``, whose own vertical scroll bar should be off."""
-        super().__init__(area)
+        # On the area's parent, so it can reach past the area's edge; it goes with the area.
+        super().__init__(area.parentWidget() or area)
         self.area, self.theme = area, theme
+        area.destroyed.connect(self.deleteLater)
         self.bar = area.verticalScrollBar()
         self._level = 0.0  # Visibility.
         self._hot = 0.0  # Pointer over it or dragging: wider and darker.
@@ -143,7 +146,8 @@ class OverlayScrollBar(QWidget):
         self._hold = QTimer(self, singleShot=True, interval=self.HOLD_MS)
         self._hold.timeout.connect(self._fade_out)
         self.setCursor(Qt.ArrowCursor)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)  # Until it is shown.
+        # Until it is shown: then it may cover part of the window's resize border, to its edge.
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._last_value = self.bar.value()
         self._end_margin: int | None = None  # The content layout's own bottom margin.
         self.bar.valueChanged.connect(self._scrolled)
@@ -378,9 +382,10 @@ class OverlayScrollBar(QWidget):
             self._gliding_value = False
 
     def _place(self) -> None:
-        """Places the indicator along the area's right edge."""
+        """Places the indicator along the area's right edge, REACH px beyond it."""
         area = self.area
-        self.setGeometry(area.width() - self.W, 0, self.W, area.height())
+        origin = area.mapTo(self.parentWidget(), QPoint(area.width() - self.W + self.REACH, 0))
+        self.setGeometry(origin.x(), origin.y(), self.W, area.height())
         self.raise_()
         self.update()
 
@@ -395,11 +400,13 @@ class OverlayScrollBar(QWidget):
             if obj.y() != self.PARKED_Y:
                 obj.move(obj.x(), self.PARKED_Y)
         elif kind == QEvent.LayoutRequest and obj is self.area.widget():
-            QTimer.singleShot(0, self._align_end)  # Once the layout has its new size hint.
+            QTimer.singleShot(0, self.area, self._align_end)  # Once the layout has its new size hint.
         elif kind == QEvent.Resize and obj is self.area:
             self._resized.restart()
             self._place()
-            QTimer.singleShot(0, self._align_end)  # Once the viewport has its new size.
+            QTimer.singleShot(0, self.area, self._align_end)  # Once the viewport has its new size.
+        elif kind == QEvent.Move and obj is self.area:
+            self._place()  # It sits on the area's parent, so it follows the area.
         elif kind == QEvent.Wheel:
             self._wheel(ev)
             return True  # The area's own wheel handling would jump.
@@ -464,6 +471,10 @@ class OverlayScrollBar(QWidget):
         if not self.underMouse():
             self._to("hot", 0.0, motion.HoverFx.OUT_MS)
         self._hold.start()
+
+    @override
+    def wheelEvent(self, e):
+        self._wheel(e)  # Outside the area, the wheel would not reach it.
 
     @override
     def paintEvent(self, _):

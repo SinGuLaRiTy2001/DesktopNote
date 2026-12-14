@@ -4,14 +4,17 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from functools import lru_cache
+from pathlib import Path
 
 from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
+    QMimeData,
     QPoint,
     QPointF,
     QRectF,
     QSize,
+    QSizeF,
     Qt,
     QTimer,
     QUrl,
@@ -53,16 +56,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, markdown, md_edit, motion, win_effects
+from . import icons, images, markdown, md_edit, motion, win_effects
 from .compat import override
 from .dates import format_due, humanize_delta, reminder_state
 from .i18n import tr
+from .image_view import ImageView, image_menu
 from .models import Item
 from .theme import BODY_PT, CONTROL_RADIUS, DUE_PT, FIELD_RADIUS, LIFTED_ALPHA, TITLE_PT, Theme, css_color
 
 DOC_MARGIN = 2  # Px between an item editor's edge and its text.
 CODE_PAD = 8  # Px from a code box's sides to its code: about the room a hidden fence leaves above and below.
-CODE_GAP = 6  # Px between a code box and the text above or below it.
+CODE_GAP = 12  # Px between a code box or a picture and the text above or below it.
 MAX_LINES = 10  # Lines an item shows in a note while it is not edited, unless expanded.
 FADE_LINES = 1.2  # The cut-off text fades out over this many lines.
 
@@ -108,7 +112,8 @@ class AutoTextEdit(QTextEdit):
     With enable_markdown(), it styles Markdown in place (see md_edit.py), showing the marks only
     while the text is edited and focused. It takes Ctrl+B, Ctrl+I,
     Ctrl+Shift+X and Ctrl+K for bold, italic, strike and links, continues lists on Enter, and
-    opens a link on a click (with Ctrl held while editing).
+    opens a link on a click (with Ctrl held while editing). In text items, an image line shows
+    its picture below it, as wide as a code box, and pasted or dropped pictures become images.
 
     Signals:
         textEdited: Emitted with the full plain text whenever the text changes.
@@ -120,6 +125,10 @@ class AutoTextEdit(QTextEdit):
         editRequested: Emitted on a double click while read-only.
         menuRequested: Emitted with the editor and the global position on a right-click.
         focusLost: Emitted when the focus leaves for another widget or window, not for a menu.
+        imageClicked: Emitted with an image's path on a click on its picture (with Ctrl held
+            while editing).
+        imageMenuRequested: Emitted with an image's path and the global position on a
+            right-click on its picture.
 
     Attributes:
         max_lines: Lines shown while read-only, unless expanded; 0 shows all (see set_max_lines).
@@ -136,10 +145,16 @@ class AutoTextEdit(QTextEdit):
     editRequested = Signal()
     menuRequested = Signal(object, QPoint)
     focusLost = Signal()
+    imageClicked = Signal(str)
+    imageMenuRequested = Signal(str, QPoint)
 
     @override
     def contextMenuEvent(self, e):
-        self.menuRequested.emit(self, e.globalPos())
+        image = self.image_at(e.pos())
+        if image:
+            self.imageMenuRequested.emit(image, e.globalPos())
+        else:
+            self.menuRequested.emit(self, e.globalPos())
 
     def __init__(self, text: str = "", placeholder: str = "", submit_on_enter: bool = False, parent=None):
         """Builds the editor.
@@ -177,38 +192,48 @@ class AutoTextEdit(QTextEdit):
         self._strike_tween: motion.Tween | None = None
         self._markdown: md_edit.MarkdownHighlighter | None = None
         self._link_press: str | None = None  # The link a left press landed on.
+        self._image_press: str | None = None  # The image a left press landed on.
+        self._laid_width = 0.0  # The picture width the image lines were laid out for.
         self._press_at: int | None = None  # Where a click that revealed the marks landed in the text.
         self._fit_height()
 
     def enable_markdown(self, full: bool) -> None:
         """Styles Markdown in the text: all of it, or only the inline styles if not ``full``."""
         self._markdown = md_edit.MarkdownHighlighter(self.document(), full)
-        self._markdown.codeLinesChanged.connect(self._inset_code)
-        self.textChanged.connect(self._inset_code)  # Text added before or after a block needs room.
+        self._markdown.blocksChanged.connect(self._lay_out_blocks)
+        self.textChanged.connect(self._lay_out_blocks)  # Text added before or after a block needs room.
 
-    def _inset_code(self) -> None:
-        """Insets fenced code, fences included, in its box, and keeps room around the box.
+    def _lay_out_blocks(self) -> None:
+        """Insets fenced code in its box, makes room for pictures, and keeps room around both.
 
-        Lines outside code carry no block format at all: Qt's Enter on an empty line with one
-        clears the format instead of starting a new line.
+        Lines outside code and images carry no block format at all: Qt's Enter on an empty line
+        with one clears the format instead of starting a new line.
         """
         doc = self.document()
         cursor = QTextCursor(doc)
         quiet = self.blockSignals(True)  # The text is unchanged: no edit to report.
+        self._laid_width = width = self.image_width()
+        full = self._markdown is not None and self._markdown.full
         inside = False  # Whether the line before opened or continued fenced code.
         block = doc.begin()
         while block.isValid():
             state = max(0, block.userState())
-            opens, closes = bool(state) and not inside, inside and not state
+            source = markdown.image_source(block.text()) if full and not (inside or state) else None
+            picture = (images.height_for(source, width) or 0.0) if source else 0.0
+            opens = (bool(state) and not inside) or bool(source)
+            closes = (inside and not state) or bool(source)
             wanted = {
                 QTextFormat.BlockLeftMargin: CODE_PAD if inside or state else 0,
                 QTextFormat.BlockRightMargin: CODE_PAD if inside or state else 0,
                 QTextFormat.BlockTopMargin: CODE_GAP if opens and block.previous().isValid() else 0,
-                QTextFormat.BlockBottomMargin: CODE_GAP if closes and block.next().isValid() else 0,
+                QTextFormat.BlockBottomMargin: picture + (CODE_GAP if closes and block.next().isValid() else 0),
+                md_edit.IMAGE_SOURCE: source,
             }
             fmt = QTextBlockFormat(block.blockFormat())
             for prop, value in wanted.items():
-                if value:
+                if isinstance(value, str):
+                    fmt.setProperty(prop, value)
+                elif value:
                     fmt.setProperty(prop, float(value))
                 else:
                     fmt.clearProperty(prop)
@@ -217,6 +242,12 @@ class AutoTextEdit(QTextEdit):
                 cursor.setBlockFormat(fmt)
             inside = bool(state)
             block = block.next()
+        # Qt leaves out the last line's bottom margin, so a picture at the end takes the document's.
+        root = doc.rootFrame()
+        frame = root.frameFormat()
+        if frame.bottomMargin() != DOC_MARGIN + picture:
+            frame.setBottomMargin(DOC_MARGIN + picture)
+            root.setFrameFormat(frame)
         self.blockSignals(quiet)
 
     def _new_code_line(self) -> bool:
@@ -334,9 +365,8 @@ class AutoTextEdit(QTextEdit):
         while block.isValid():
             state = max(0, block.userState())
             if inside or state:
-                rect = layout.blockBoundingRect(block)
-                fmt = block.blockFormat()  # The room around the box is not part of it.
-                span = (rect.top() + fmt.topMargin() if span is None else span[0], rect.bottom() - fmt.bottomMargin())
+                rect = layout.blockBoundingRect(block)  # The lines only: the room around the box is not in it.
+                span = (rect.top() if span is None else span[0], rect.bottom())
             elif span is not None:
                 blocks.append(span)
                 span = None
@@ -345,6 +375,35 @@ class AutoTextEdit(QTextEdit):
         if span is not None:
             blocks.append(span)
         return blocks
+
+    def image_width(self) -> float:
+        """Returns the width pictures show at, a code box's: from the text to as far from the row's right edge."""
+        parent = self.parentWidget()
+        if parent is None:
+            return max(1.0, self.viewport().width() - 2.0 * DOC_MARGIN)
+        return max(1.0, parent.width() - 2.0 * (self.x() + DOC_MARGIN))
+
+    def image_boxes(self) -> list[tuple[str, QRectF]]:
+        """Returns the path and place, in editor pixels, of each picture that can be shown."""
+        if self._markdown is None:
+            return []
+        doc = self.document()
+        layout = doc.documentLayout()
+        width = self.image_width()
+        boxes = []
+        block = doc.begin()
+        while block.isValid():
+            fmt = block.blockFormat()
+            source = fmt.stringProperty(md_edit.IMAGE_SOURCE)
+            height = images.height_for(source, width) if source else None
+            if height:  # The picture fills the block's bottom margin, from right below the line.
+                boxes.append((source, QRectF(DOC_MARGIN, layout.blockBoundingRect(block).bottom(), width, height)))
+            block = block.next()
+        return boxes
+
+    def image_at(self, pos: QPoint) -> str | None:
+        """Returns the path of the picture under viewport position ``pos``, or None."""
+        return next((source for source, box in self.image_boxes() if box.contains(QPointF(pos))), None)
 
     @override
     def paintEvent(self, e):
@@ -399,6 +458,16 @@ class AutoTextEdit(QTextEdit):
                     if doc.size().height() - doc.documentMargin() - bottom < line_h / 2:
                         return None  # Nothing but room is left below.
                     return math.ceil(bottom + doc.documentMargin()) + 2
+            fmt = block.blockFormat()
+            source = fmt.stringProperty(md_edit.IMAGE_SOURCE)
+            picture = images.height_for(source, self.image_width()) if source else None
+            if picture:  # A picture counts as the lines it is tall, and may be cut off itself.
+                if count + picture / line_h >= self.max_lines:
+                    bottom = layout.blockBoundingRect(block).bottom() + (self.max_lines - count) * line_h
+                    if doc.size().height() - doc.documentMargin() - bottom < line_h / 2:
+                        return None
+                    return math.ceil(bottom + doc.documentMargin()) + 2
+                count += picture / line_h
             block = block.next()
         return None
 
@@ -503,6 +572,8 @@ class AutoTextEdit(QTextEdit):
     @override
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        if self._markdown is not None and self.image_width() != self._laid_width:
+            self._lay_out_blocks()  # Pictures keep the new width.
         self._fit_height()
 
     @override
@@ -540,6 +611,8 @@ class AutoTextEdit(QTextEdit):
     def mousePressEvent(self, e):
         link = self.link_at(e.position().toPoint()) if e.button() == Qt.LeftButton else None
         self._link_press = link if link and self._link_ready(e) else None
+        image = self.image_at(e.position().toPoint()) if e.button() == Qt.LeftButton else None
+        self._image_press = image if image and self._link_ready(e) else None
         super().mousePressEvent(e)
         at, self._press_at = self._press_at, None
         if at is not None and e.button() == Qt.LeftButton and not e.modifiers() & Qt.ShiftModifier:
@@ -551,8 +624,14 @@ class AutoTextEdit(QTextEdit):
     def mouseMoveEvent(self, e):
         super().mouseMoveEvent(e)
         if not e.buttons():
-            over = self._link_ready(e) and self.link_at(e.position().toPoint()) is not None
-            self.viewport().setCursor(Qt.PointingHandCursor if over else self._rest_cursor())
+            at = e.position().toPoint()
+            ready = self._link_ready(e)
+            if ready and self.image_at(at) is not None:
+                self.viewport().setCursor(icons.zoom_cursor())  # A click shows the picture larger.
+            elif ready and self.link_at(at) is not None:
+                self.viewport().setCursor(Qt.PointingHandCursor)
+            else:
+                self.viewport().setCursor(self._rest_cursor())
 
     @override
     def mouseReleaseEvent(self, e):
@@ -561,6 +640,37 @@ class AutoTextEdit(QTextEdit):
         if (link and e.button() == Qt.LeftButton and not self.textCursor().hasSelection()
                 and self.link_at(e.position().toPoint()) == link):
             QDesktopServices.openUrl(QUrl(link))
+        image, self._image_press = self._image_press, None
+        if image and e.button() == Qt.LeftButton and self.image_at(e.position().toPoint()) == image:
+            self.imageClicked.emit(image)
+
+    def _pictures_in(self, source: QMimeData) -> list[str | QImage]:
+        """Returns the picture files, or else the picture, that pasted or dropped data carries.
+
+        Text wins over a picture of it: Word, for one, copies both.
+        """
+        if self._markdown is None or not self._markdown.full:
+            return []
+        files = [url.toLocalFile() for url in source.urls()
+                 if url.isLocalFile() and Path(url.toLocalFile()).suffix.lower() in images.SUFFIXES]
+        if files:
+            return files
+        if source.hasImage() and not source.text().strip():
+            return [source.imageData()]
+        return []
+
+    @override
+    def canInsertFromMimeData(self, source):
+        return bool(self._pictures_in(source)) or super().canInsertFromMimeData(source)
+
+    @override
+    def insertFromMimeData(self, source):
+        pictures = self._pictures_in(source)
+        if not pictures:
+            super().insertFromMimeData(source)
+            return
+        stored = [images.store_file(p) if isinstance(p, str) else images.store_image(QImage(p)) for p in pictures]
+        md_edit.insert_images(self, [path for path in stored if path])
 
     def _rest_cursor(self) -> Qt.CursorShape:
         return Qt.ArrowCursor if self.isReadOnly() else Qt.IBeamCursor
@@ -1189,6 +1299,9 @@ class ItemRow(QWidget):
         self.editor.backspaceOnEmpty.connect(lambda: self.focusPrevious.emit(self))
         self.editor.editRequested.connect(self.editRequested)
         self.editor.escapePressed.connect(self.finishEditing)
+        self.editor.imageClicked.connect(lambda source: ImageView(self.theme, source, self.window()).show_on(self))
+        self.editor.imageMenuRequested.connect(
+            lambda source, pos: image_menu(self.theme, source, self.window()).popup(pos))
         self.editor.viewport().installEventFilter(self)  # A press on the text may become a drag.
         col.addWidget(self.editor)
         self.link = _LinkLine(self)
@@ -1657,7 +1770,7 @@ class ItemRow(QWidget):
                 self.linkClicked.emit(self)
             elif near and self.editor.clamped and not self.editing:
                 at = self.editor.viewport().mapFromGlobal(e.globalPosition().toPoint())
-                if self.editor.link_at(at) is None:  # A link opens instead.
+                if self.editor.link_at(at) is None and self.editor.image_at(at) is None:  # They open instead.
                     self.set_expanded(True)
             return False
         self._press = None
@@ -1708,11 +1821,12 @@ class ItemRow(QWidget):
     def paintEvent(self, _):
         """Paints the hover highlight, or the frosted pane while the row is held or dragged.
 
-        Fenced code gets a shaded box behind it. A link gets the panel icon in the delete
-        button's place.
+        Fenced code gets a shaded box behind it, and images their pictures. A link gets the
+        panel icon in the delete button's place.
         """
         code = [] if self.linked else self.editor.code_blocks()
-        if self._hover <= 0.0 and self._lift <= 0.0 and not self.linked and not code:
+        pictures = [] if self.linked else self.editor.image_boxes()
+        if self._hover <= 0.0 and self._lift <= 0.0 and not self.linked and not code and not pictures:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -1756,8 +1870,53 @@ class ItemRow(QWidget):
                 p.drawRoundedRect(QRectF(box.left(), box.top() + top, box.width(), bottom - top),
                                   FIELD_RADIUS, FIELD_RADIUS)
             p.setClipping(False)
+        if pictures:
+            self._paint_pictures(p, pictures)
         if self.linked:
             size = self.LINK_ICON
             centre = QRectF(self.del_btn.geometry()).center()
             p.drawPixmap(QPointF(centre.x() - size / 2, centre.y() - size / 2),
                          icons.pixmap("panel_open", self.theme.secondary, size))
+
+    def _paint_pictures(self, p: QPainter, pictures: list[tuple[str, QRectF]]) -> None:
+        """Paints the pictures of the item's images, cut off and faded out with the text."""
+        dpr = self.devicePixelRatioF()
+        shown = QRectF(0, self.editor.y(), self.width(), self.editor.height())  # Cut off with the text.
+        layer = None
+        if self.editor.clamped:  # Painted on a layer first, which then fades out like the text.
+            layer = QImage((QSizeF(self.size()) * dpr).toSize(), QImage.Format_ARGB32_Premultiplied)
+            layer.setDevicePixelRatio(dpr)
+            layer.fill(Qt.transparent)
+            target = QPainter(layer)
+            target.setRenderHint(QPainter.Antialiasing)
+        else:
+            target = p
+            target.save()
+        target.setClipRect(shown)
+        for source, box in pictures:
+            box = box.translated(QPointF(self.editor.pos()))
+            # On whole device pixels, so the scaled picture is drawn 1:1 and stays sharp.
+            left, top = round(box.left() * dpr), round(box.top() * dpr)
+            right, bottom = round(box.right() * dpr), round(box.bottom() * dpr)
+            pixmap = images.pixmap(source, right - left, bottom - top)
+            if pixmap is None or right <= left or bottom <= top:
+                continue
+            pixmap.setDevicePixelRatio(dpr)
+            snapped = QRectF(left / dpr, top / dpr, (right - left) / dpr, (bottom - top) / dpr)
+            path = QPainterPath()
+            path.addRoundedRect(snapped, FIELD_RADIUS, FIELD_RADIUS)
+            target.save()
+            target.setClipPath(path, Qt.IntersectClip)
+            target.drawPixmap(snapped.topLeft(), pixmap)
+            target.restore()
+        if layer is None:
+            target.restore()
+            return
+        fade = QLinearGradient(0, shown.bottom() - self.editor.fade_span(), 0, shown.bottom())
+        fade.setColorAt(0.0, Qt.black)
+        fade.setColorAt(1.0, Qt.transparent)
+        target.setClipping(False)
+        target.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+        target.fillRect(QRectF(0, 0, self.width(), self.height()), fade)
+        target.end()
+        p.drawImage(QPointF(0, 0), layer)

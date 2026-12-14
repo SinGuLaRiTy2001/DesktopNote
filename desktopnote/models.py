@@ -108,6 +108,7 @@ class Item:
         due: Reminders only: the due time as a local ISO string, e.g. "2026-10-21T18:00:00".
         notified: Whether the overdue notification for a reminder has already been shown.
         panel: The geometry [x, y, w, h] of the item's own panel while it is open in one, else None.
+        panel_dock: The screen edge the item's panel is hidden at, as Note.dock, or "".
         id: Unique identifier of the item.
         extra: Keys this version does not know, written back unchanged.
     """
@@ -118,6 +119,7 @@ class Item:
     due: str | None = None
     notified: bool = False
     panel: list[int] | None = None
+    panel_dock: str = ""
     id: str = field(default_factory=new_id)
     extra: dict = field(default_factory=dict, repr=False, compare=False)
 

@@ -327,10 +327,16 @@ class SnapMove(QObject):
         cancelled: Whether Esc ended the last drag, putting the window back.
     """
 
-    def __init__(self, window):
-        """Initialises the helper for window, a top-level QWidget."""
+    def __init__(self, window, inset: int = 0):
+        """Initialises the helper for a window.
+
+        Args:
+            window: The top-level QWidget dragged.
+            inset: Px of the window, on every side, outside what snaps (a painted shadow).
+        """
         super().__init__(window)
         self._window = window
+        self.inset = inset
         self.cancelled = False
         self._at: Point | None = None  # Where the drag last put the window.
         self._origin: tuple[Rect, Point] | None = None  # Window rect and cursor at the drag start.
@@ -396,16 +402,22 @@ class SnapMove(QObject):
         cursor = win_effects.cursor_pos()
         if self._origin is None or cursor is None:
             return
-        (left, top, _, _), (cursor_x, cursor_y) = self._origin
-        # The window keeps the size Windows proposes.
+        (left, top, right, bottom), (cursor_x, cursor_y) = self._origin
+        # The window keeps the size Windows proposes. That changes on a monitor with another
+        # scale, and the cursor then keeps its share of the way across and down the window, as
+        # Windows keeps it: by its old offset, most of the window would fall back on the monitor
+        # it left, which would switch it back to the old scale, and so on.
         width, height = rect.right - rect.left, rect.bottom - rect.top
-        dx, dy = cursor[0] - cursor_x, cursor[1] - cursor_y
-        free = (left + dx, top + dy, left + dx + width, top + dy + height)
+        free_left = cursor[0] - round((cursor_x - left) * width / (right - left))
+        free_top = cursor[1] - round((cursor_y - top) * height / (bottom - top))
         scale = self._window.devicePixelRatioF()
+        inset = round(self.inset * scale)
+        free = (free_left + inset, free_top + inset, free_left + width - inset, free_top + height - inset)
         before = self._state()
         snapped = self._snapper.update(free, others, scale, aligned)
         edge_x, edge_y = self._edges.update(free, self._monitors, cursor, scale)
         target = snapped or (free[0] if edge_x is None else edge_x, free[1] if edge_y is None else edge_y)
+        target = (target[0] - inset, target[1] - inset)
         if self._state() != before:  # Snapping in, sticking or coming free: glide from where it is.
             here = win_effects.window_rect(self._hwnd())
             self._glide.start(here[:2] if here else self._glide.position(), target)

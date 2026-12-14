@@ -280,10 +280,10 @@ class NoteMarkdownTest(unittest.TestCase):
         layout = row.editor.document().documentLayout()
         block = row.editor.document().findBlockByNumber
         rect = lambda n: layout.blockBoundingRect(block(n))  # noqa: E731
-        expected = [(rect(1).top() + CODE_GAP, rect(3).bottom() - CODE_GAP),
-                    (rect(5).top() + CODE_GAP, rect(6).bottom())]
-        self.assertEqual(row.editor.code_blocks(), expected,
-                         "room around each box, none after the second: its fence is still open at the end")
+        expected = [(rect(1).top(), rect(3).bottom()), (rect(5).top(), rect(6).bottom())]
+        self.assertEqual(row.editor.code_blocks(), expected, "the second fence is still open at the end")
+        self.assertEqual(rect(1).top() - rect(0).bottom(), CODE_GAP, "room above a box")
+        self.assertEqual(rect(4).top() - rect(3).bottom(), CODE_GAP, "and below it")
         row.editor.setPlainText("No code")
         self.assertEqual(row.editor.code_blocks(), [])
 

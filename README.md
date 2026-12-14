@@ -30,6 +30,7 @@ line lets scripts and AI agents add to your notes too.
 - Optional note titles, and items you reorder by click-and-hold, then drag.
 - Undo and redo for every change in a note, keyboard shortcuts, and text selection across items.
 - Markdown in items: headings, lists, links and code blocks with syntax colouring.
+- Pictures in notes, pasted or dropped in, and shown larger with a click.
 - Drag an item out of its note to open it in a panel of its own.
 - Find text in a note or in all notes.
 - Colour tags, from a set of preset colours or any custom colour, so notes are easy to tell apart.
@@ -40,8 +41,8 @@ line lets scripts and AI agents add to your notes too.
 - Frosted-glass notes that follow Windows' light or dark mode, or a theme you choose.
 - Snap to align: a note dragged close to another snaps next to it with edges aligned, and sticks to
   monitor edges.
-- Edge docking: push a note into the left, right or top edge of any monitor to tuck it away, or
-  snap it to a tucked-away note; it slides out when the cursor reaches it.
+- Edge docking: push a note, panel or enlarged picture into the left, right or top edge of any
+  monitor to tuck it away, or snap it to a tucked-away note; it slides out when the cursor reaches it.
 - Mixed-DPI multi-monitor support: move notes between monitors with different Windows display
   scaling, and they keep their size.
 - A system tray menu to create notes, bring them all to the front, jump to a note by name and

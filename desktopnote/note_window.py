@@ -245,6 +245,7 @@ class NoteWindow(GlassWindow):
         searchJump: A match in another note was chosen: (note id, query, Match).
         deleteRequested: Deleting this note was requested (and confirmed if it has content);
             carries this window.
+        pinnedChanged: The note started or stopped staying on top; carries whether it does.
 
     Attributes:
         note: The note model shown and edited by the window.
@@ -268,6 +269,7 @@ class NoteWindow(GlassWindow):
     newNoteRequested = Signal(object)
     deleteRequested = Signal(object)
     searchJump = Signal(str, str, object)
+    pinnedChanged = Signal(bool)
 
     def __init__(self, note: Note, theme: Theme, soon_minutes: int, text_scale: float = 1.0):
         """Builds the window of a note, not shown yet.
@@ -832,6 +834,7 @@ class NoteWindow(GlassWindow):
                 self.keep_on_screen(panel.note)
                 panel.setGeometry(panel.note.x, panel.note.y, panel.note.w, panel.note.h)
                 row.set_linked(True, animate=False)
+                panel.dock.restore()  # Hidden at its edge again, if it was.
                 panel.show_animated()
 
     def _open_panel(self, item: Item) -> ItemPanel:
@@ -851,18 +854,21 @@ class NoteWindow(GlassWindow):
         panel = self.panels.get(item.id)
         if panel is None:
             return
-        note = panel.note
-        before = (note.x, note.y, note.w, note.h)
-        self.keep_on_screen(note)
-        if (note.x, note.y, note.w, note.h) != before:
-            panel.setGeometry(note.x, note.y, note.w, note.h)
-        panel.bring_to_front()
+        if panel.dock.edge:
+            panel.dock.reveal(hold=True)  # Hidden at an edge: it slides out.
+        else:
+            note = panel.note
+            before = (note.x, note.y, note.w, note.h)
+            self.keep_on_screen(note)
+            if (note.x, note.y, note.w, note.h) != before:
+                panel.setGeometry(note.x, note.y, note.w, note.h)
+            panel.bring_to_front()
         panel.activateWindow()
         panel.flash()
 
     def merge_panel(self, panel: ItemPanel) -> None:
         """Closes an item's panel and shows the item in the note again."""
-        panel.item.panel = None
+        panel.item.panel, panel.item.panel_dock = None, ""
         self._drop_panel(panel.item)
         for row in self.rows:
             if row.item is panel.item:
@@ -1567,6 +1573,7 @@ class NoteWindow(GlassWindow):
         self.overrideWindowFlags(self._window_flags())
         win_effects.set_topmost(int(self.winId()), pinned)
         self.update_pin_mark()
+        self.pinnedChanged.emit(pinned)
 
     def update_pin_mark(self) -> None:
         """Fades the pin mark in or out: it shows while the note stays on top."""
@@ -1778,13 +1785,35 @@ class NoteWindow(GlassWindow):
 
     def _snap(self, rect: wintypes.RECT) -> None:
         """Snaps the drag rect proposed by WM_MOVING; a hidden note snapped to slides out."""
+        from .image_view import snap_rects  # At call time: image_view's menu imports menus.
+
         notes = [(win, win.dock.snap_rect()) for win in self._other_notes()]
         notes = [(win, note_rect) for win, note_rect in notes if note_rect is not None]
+        notes += [(None, picture) for picture in snap_rects()]
         self._snap_move.place(rect, [note_rect for _, note_rect in notes],
-                              [win.dock.snap_alignment() for win, _ in notes])
+                              [win.dock.snap_alignment() if win else None for win, _ in notes])
         index = self._snap_move.snapped_to()
         self._show_snap_target(notes[index][0] if index is not None else None)
         self.dock.follow_drag(self._hide_edge(), self._snap_move.stuck())
+
+    def _click_shows_other_window(self) -> bool:
+        """Returns whether a click at the cursor brings another, already shown window to the front.
+
+        That is a picture whose enlarged view is open, or an item shown in its own panel.
+        """
+        from .image_view import shown_view  # At call time: image_view's menu imports menus.
+
+        pos = QCursor.pos()
+        for row in self.rows:
+            if row.linked and row.rect().contains(row.mapFromGlobal(pos)):
+                panel = self.panels.get(row.item.id)
+                return panel is not None and panel.isVisible()
+            viewport = row.editor.viewport()
+            at = viewport.mapFromGlobal(pos)
+            source = row.editor.image_at(at) if viewport.rect().contains(at) else None
+            if source:
+                return shown_view(self, source) is not None
+        return False
 
     def _hide_edge(self) -> str:
         """Returns the edge letting go hides the note in, or "".
@@ -1817,6 +1846,9 @@ class NoteWindow(GlassWindow):
         exit_move = False
         if event_type == b"windows_generic_MSG" or event_type == "windows_generic_MSG":
             msg = wintypes.MSG.from_address(int(message))
+            if msg.message == win_effects.WM_MOUSEACTIVATE and self._click_shows_other_window():
+                # That window comes to the front; the note would first cover it, a flicker.
+                return True, win_effects.MA_NOACTIVATE
             if msg.message == win_effects.WM_ENTERSIZEMOVE:
                 self._moved = False
                 self._snap_move.begin()

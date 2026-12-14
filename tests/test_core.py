@@ -230,7 +230,7 @@ class SnapperTest(unittest.TestCase):
 class SnapMoveTest(unittest.TestCase):
     """A dragged window keeps the size Windows proposes, e.g. after moving to another scale."""
 
-    def test_the_proposed_size_is_kept(self):
+    def test_the_proposed_size_is_kept_around_the_cursor(self):
         from PySide6.QtWidgets import QApplication, QWidget
 
         _app = QApplication.instance() or QApplication(sys.argv)
@@ -244,7 +244,27 @@ class SnapMoveTest(unittest.TestCase):
             cursor[0] = (110, 20)
             rect = wintypes.RECT(10, 10, 460, 520)  # 1.5 times the size it started with.
             move.place(rect, [])
-        self.assertEqual((rect.left, rect.top, rect.right, rect.bottom), (10, 10, 460, 520))
+        # The cursor stays a third of the way across and 1/34 of the way down, or most of the
+        # window would fall back on the monitor it came from.
+        self.assertEqual((rect.left, rect.top, rect.right, rect.bottom), (-40, 5, 410, 515))
+
+    def test_an_inset_snaps_what_lies_inside_it(self):
+        from PySide6.QtWidgets import QApplication, QWidget
+
+        _app = QApplication.instance() or QApplication(sys.argv)
+        window = QWidget()
+        cursor = [(100, 10)]
+        with (mock.patch.object(snapping.win_effects, "window_rect", return_value=(0, 0, 300, 340)),
+              mock.patch.object(snapping.win_effects, "cursor_pos", side_effect=lambda: cursor[0]),
+              mock.patch.object(snapping.win_effects, "monitors", return_value=[])):
+            move = snapping.SnapMove(window, inset=10)
+            move.begin()
+            cursor[0] = (190, 10)  # The inner right edge 10 px short of the other note's left.
+            rect = wintypes.RECT(90, 0, 390, 340)
+            move.place(rect, [(400, 10, 600, 330)])
+            left, _ = move._glide.target  # It glides there.
+        # The inner part sits GAP px from the other note; the window reaches 10 px further.
+        self.assertEqual(left + 300, 400 - snapping.GAP + 10)
 
 
 class EdgeSnapperTest(unittest.TestCase):
