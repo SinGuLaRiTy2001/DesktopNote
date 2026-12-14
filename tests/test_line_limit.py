@@ -108,6 +108,8 @@ class LineLimitTest(unittest.TestCase):
         cut, text_cut = long.height(), long.editor.height()
         QTest.mouseClick(long.editor.viewport(), Qt.LeftButton, pos=QPoint(20, 10))
         QTest.qWait(motion.UNFOLD_MS // 2)
+        # Applies a layout still pending from the last animation step, as Qt does before it paints.
+        QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
         self.assertLess(text_cut, long.editor.height())
         self.assertTrue(long.editor.clamped, "the text fades out at the moving edge")
         self.assertEqual(long.height() - long.editor.height(), cut - text_cut, "the row follows the text")
