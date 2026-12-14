@@ -402,7 +402,8 @@ class NoteWindow(GlassWindow):
         self.content_lay = QVBoxLayout(self.content)
         # Rows carry 4 px side and 2 px vertical padding of their own (room for the hover
         # highlight); these margins plus that padding keep the text in its established position.
-        self.content_lay.setContentsMargins(2, 1, 2, 7)
+        # The window's layout leaves 2 px less on the right (EDGE - 2): 2 px more here centre the rows.
+        self.content_lay.setContentsMargins(2, 1, 4, 7)
         self.content_lay.setSpacing(0)
         # The empty-note hint: a text for each mode in the same place, cross-faded as it switches.
         self.hint = QWidget(self.content)

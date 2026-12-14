@@ -347,6 +347,11 @@ class NoteMarkdownTest(unittest.TestCase):
         QTest.keyClick(todo.editor, Qt.Key_Return)
         self.assertEqual(len(self.win.rows), 3, "Enter in a to-do still adds an item")
 
+    def test_rows_sit_centred_in_the_note(self):
+        for row in self.win.rows:
+            left = row.mapTo(self.win, row.rect().topLeft()).x()
+            self.assertEqual(left, self.win.width() - left - row.width(), "the hover box keeps as far from both sides")
+
     def test_click_opens_a_link_while_reading(self):
         row = self.win.rows[0]
         row.editor.setPlainText("go to https://example.com now")

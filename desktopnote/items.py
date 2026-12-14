@@ -1706,12 +1706,9 @@ class ItemRow(QWidget):
             p.drawRoundedRect(rect, self.RADIUS, self.RADIUS)
         if code:
             fill = css_color(self.theme.code_fill)
-            # The box lines up with the text of the other items and keeps as far from both window
-            # sides; the row itself sits off-centre in the window, so the right is measured there.
+            # The box lines up with the text of the other items and keeps as far from both sides.
             left = self.editor.x() + DOC_MARGIN
-            offset = self.mapTo(self.window(), QPoint(0, 0)).x()
-            right = min(self.width(), self.window().width() - 2 * offset - left)
-            box = QRectF(left, self.editor.y(), right - left, self.editor.height())
+            box = QRectF(left, self.editor.y(), self.width() - 2 * left, self.editor.height())
             if self.editor.clamped:  # The box fades out with the text.
                 fade = QLinearGradient(0, box.bottom() - self.editor.fade_span(), 0, box.bottom())
                 fade.setColorAt(0.0, fill)
