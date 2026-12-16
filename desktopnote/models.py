@@ -210,6 +210,14 @@ class Note:
                     return " ".join(line.split())
         return ""
 
+    def progress(self) -> float | None:
+        """Returns the share of to-dos and reminders that are done, 0.0 to 1.0, or None without any.
+
+        Items without text do not count.
+        """
+        done = [item.done for item in self.items if item.type in ("todo", "reminder") and item.text.strip()]
+        return sum(done) / len(done) if done else None
+
     def to_dict(self) -> dict:
         """Returns the note, including its items, as a JSON-serialisable dict."""
         return _to_dict(self, items=[item.to_dict() for item in self.items])

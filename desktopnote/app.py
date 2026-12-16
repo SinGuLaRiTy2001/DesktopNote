@@ -598,7 +598,7 @@ class DesktopNoteApp:
         add(menu, "note", lambda: tr("tray.show_all"), self.show_all)
         menu.addSeparator()
 
-        # Every note by tag dot and name: picking one brings it to the front.
+        # Every note by tag dot, name and how much of it is done: picking one brings it to the front.
         if self.store.notes:
             for note in self.store.notes:
                 name = note.label() or tr("tray.untitled")
@@ -607,6 +607,7 @@ class DesktopNoteApp:
                 action = add(menu, None, lambda n=note, short=name: short if n.label() else tr("tray.untitled"),
                              lambda _=False, note_id=note.id: self.focus_note(note_id))
                 action.setData(note.tint)
+                menu.set_progress(action, note.progress())
             menu.addSeparator()
 
         sub = glass_menu(self.theme, menu)

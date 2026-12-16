@@ -18,6 +18,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Right-click it to copy, save or close it; it stays on top while its note does, snaps like a
   note and hides at a screen edge.
 - A long item shows its first ten lines in a note; click it to unfold the rest in place.
+- The tray menu shows how much of a note's to-dos and reminders is done, as a ring beside its
+  name.
 
 ### Changed
 
@@ -33,10 +35,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   longer looks smaller.
 - At 125 % display scaling, some menu separators looked thicker than others and ran over the
   menu's border; they are now all alike, as in the tray menu.
-- At 125 % or 150 % display scaling, the pencil in an empty note's hint looked distorted.
-- An item's hover highlight keeps as far from the note's right edge as from its left.
 - At 125 % display scaling, a thin gap showed between a menu separator and the highlight of the
   option below it.
+- At 125 % or 150 % display scaling, the pencil in an empty note's hint looked distorted.
+- An item's hover highlight keeps as far from the note's right edge as from its left.
 - Dragging a note or panel onto a monitor with another display scale no longer makes it flicker
   between the two sizes.
 

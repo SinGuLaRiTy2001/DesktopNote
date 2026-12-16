@@ -99,6 +99,20 @@ class NoteLabelTest(unittest.TestCase):
         self.assertEqual(Note().label(), "")
 
 
+class NoteProgressTest(unittest.TestCase):
+    """Tests Note.progress()."""
+
+    def test_counts_to_dos_and_reminders_only(self):
+        note = Note(items=[Item(type="todo", text="a", done=True), Item(type="reminder", text="b", done=True),
+                           Item(type="todo", text="c"), Item(type="reminder", text="d"),
+                           Item(text="plain"), Item(type="todo", text=" ")])
+        self.assertEqual(note.progress(), 0.5)
+
+    def test_nothing_to_do_has_no_progress(self):
+        self.assertIsNone(Note().progress())
+        self.assertIsNone(Note(items=[Item(text="plain"), Item(type="todo")]).progress())
+
+
 class I18nTest(unittest.TestCase):
     """Tests the string table and language selection."""
 

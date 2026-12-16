@@ -10,11 +10,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QEnterEvent, QMouseEvent  # noqa: E402
+from PySide6.QtGui import QColor, QEnterEvent, QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget, QWidgetAction  # noqa: E402
 
-from desktopnote import motion  # noqa: E402
+from desktopnote import icons, motion  # noqa: E402
 from desktopnote.controls import SegmentedControl  # noqa: E402
 from desktopnote.menus import glass_menu  # noqa: E402
 from desktopnote.theme import LIGHT  # noqa: E402
@@ -101,6 +101,53 @@ class HighlightTest(unittest.TestCase):
                         top, bottom = menu._separator_line(actions[i])
                         self.assertAlmostEqual(menu._highlight_rect(actions[i - 1]).bottom(), top)
                         self.assertAlmostEqual(menu._highlight_rect(actions[i + 1]).top(), bottom)
+        owner.deleteLater()
+
+
+class ProgressRingTest(unittest.TestCase):
+    """A row's progress ring: how much of it is dark."""
+
+    def dark(self, share: float | None) -> int:
+        """Returns the number of pixels in the done colour at the right edge of a row."""
+        owner = QWidget()
+        menu = glass_menu(LIGHT, owner)
+        menu.set_progress(menu.addAction("Note"), share)
+        menu.resize(menu.sizeHint())
+        image = menu.grab().toImage()
+        done = QColor(LIGHT.secondary).lightness()
+        left = round((menu.width() - 30) * image.devicePixelRatio())
+        found = sum(abs(image.pixelColor(x, y).lightness() - done) < 12 and image.pixelColor(x, y).alpha() > 200
+                    for x in range(left, image.width()) for y in range(image.height()))
+        owner.deleteLater()
+        return found
+
+    def test_the_ring_fills_and_closes_only_when_all_is_done(self):
+        none, empty, first, half, nearly, full = (self.dark(s) for s in (None, 0.0, 0.01, 0.5, 0.999, 1.0))
+        self.assertEqual((none, empty), (0, 0))
+        self.assertTrue(0 < first < half < nearly < full, (first, half, nearly, full))
+
+    def test_the_ring_mirrors_the_tag_dot(self):
+        owner = QWidget()
+        menu = glass_menu(LIGHT, owner)
+        action = menu.addAction("Note")
+        action.setIcon(icons.dot("#000000", LIGHT.tertiary))
+        menu.set_progress(action, 1.0)
+        menu.resize(menu.sizeHint())
+        image = menu.grab().toImage()
+        dpr, width = image.devicePixelRatio(), image.width()
+        panel = image.pixelColor(width // 2, round(4 * dpr)).lightness()
+
+        def ink(x0: int, x1: int) -> tuple[int, int, int, int]:
+            """Returns the left, right, top and bottom of what is drawn between two columns."""
+            found = [(x, y) for x in range(x0, x1) for y in range(round(4 * dpr), image.height() - round(4 * dpr))
+                     if panel - image.pixelColor(x, y).lightness() > 60]
+            xs, ys = zip(*found)
+            return min(xs), max(xs), min(ys), max(ys)
+
+        dot = ink(round(4 * dpr), round(30 * dpr))
+        ring = ink(width - round(31 * dpr), width - round(4 * dpr))
+        self.assertAlmostEqual((dot[2] + dot[3]) / 2, (ring[2] + ring[3]) / 2, delta=0.5, msg="level")
+        self.assertAlmostEqual(dot[0], width - 1 - ring[1], delta=1, msg="as far from its edge")
         owner.deleteLater()
 
 

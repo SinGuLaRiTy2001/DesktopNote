@@ -1,12 +1,15 @@
 """The app's glass menu, used for the tray menu and a note's menus."""
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QMenu, QWidget, QWidgetAction
 
 from . import motion
 from .compat import override
+from .icons import MENU_ICON, MENU_ICON_DY
 from .theme import MENU_RADIUS, WINDOW_BORDER, Theme, css_color, menu_qss
 
 
@@ -16,8 +19,8 @@ class GlassMenu(QMenu):
     There is one current row and the highlight moves with it at once, without
     fading, so it never trails the cursor. Actions with the property keepOpen=True run without
     closing the menu (settings toggles). Actions made switches with set_switch() get a
-    switch at the right edge whose knob is eased. Widget rows (tag dots, sliders) bring their own
-    hover.
+    switch at the right edge whose knob is eased, and set_progress() puts a progress ring there.
+    Widget rows (tag dots, sliders) bring their own hover.
 
     Attributes:
         theme: The theme the menu paints with; set by glass_menu() and on theme changes.
@@ -26,12 +29,17 @@ class GlassMenu(QMenu):
         SWITCH_H: Switch height.
         SWITCH_INSET: Distance of the switch from the panel's right edge, like the other controls.
         SWITCH_MS: Duration of the knob animation.
+        RING: Outer diameter of a progress ring.
+        RING_LINE: Line width of a progress ring.
+        ICON_LEFT: Distance of the icons' box from the panel's left edge, as menu_qss() places it.
     """
 
     RADIUS = MENU_RADIUS
     SWITCH_W, SWITCH_H = 32, 20
     SWITCH_INSET = 14
     SWITCH_MS = 200
+    RING, RING_LINE = 12, 2.5
+    ICON_LEFT = 11
 
     def __init__(self, parent=None):
         """Builds an empty menu.
@@ -132,6 +140,16 @@ class GlassMenu(QMenu):
             return
         self._ease(self._switch_level, self._switch_tween, action, 1.0 if on else 0.0, self.SWITCH_MS)
 
+    def set_progress(self, action, share: float | None) -> None:
+        """Shows how much of what a row stands for is done, as a ring at its right edge.
+
+        Args:
+            action: The row.
+            share: The share done, 0.0 to 1.0, or None for no ring.
+        """
+        action.setProperty("progress", share)
+        self.update()
+
     # --- Painting ------------------------------------------------------------
     def _panel(self) -> QPainterPath:
         """Returns the rounded outline of the panel, inset half a pixel for a crisp border."""
@@ -171,8 +189,37 @@ class GlassMenu(QMenu):
                 p.fillRect(QRectF(WINDOW_BORDER, top, self.width() - 2 * WINDOW_BORDER, bottom - top), color)
         p.restore()
 
+    def _paint_rings(self, p: QPainter) -> None:
+        """Paints the progress rings: the part done in dark grey on a lighter grey ring.
+
+        A ring is centred on the row's tag dot and as far from the right edge as the dot from the left.
+        """
+        # Qt puts an icon on whole device pixels, which shifts the dot by up to half a pixel at
+        # 125 % and 150 %; the ring takes the same steps to stay level with it.
+        dpr = self.devicePixelRatioF()
+        edge = math.floor(self.ICON_LEFT * dpr + 0.5) / dpr + MENU_ICON / 4  # The dot is half its icon.
+        track = QColor(self.theme.tertiary)
+        track.setAlphaF(0.5)
+        inset = self.RING_LINE / 2
+        for action in self.actions():
+            share = action.property("progress")
+            if share is None:
+                continue
+            row = self.actionGeometry(action)
+            icon_top = math.floor((row.top() + (row.height() - MENU_ICON) // 2) * dpr + 0.5) / dpr
+            middle = icon_top + MENU_ICON / 2 + MENU_ICON_DY
+            ring = QRectF(self.width() - edge - self.RING, middle - self.RING / 2, self.RING, self.RING)
+            ring.adjust(inset, inset, -inset, -inset)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(track, self.RING_LINE))
+            p.drawEllipse(ring)
+            if 0.0 < share < 1.0:  # The first item done shows, and a ring only closes once all are.
+                share = max(0.06, min(share, 0.94))
+            p.setPen(QPen(QColor(self.theme.secondary), self.RING_LINE, Qt.SolidLine, Qt.FlatCap))
+            p.drawArc(ring, 90 * 16, -round(share * 360 * 16))  # Clockwise from the top, in 1/16 degrees.
+
     def paintEvent(self, e):
-        """Paints the panel, row highlight and separators under Qt's rows, then the switches over them."""
+        """Paints the panel, row highlight and separators under Qt's rows, then switches and rings over them."""
         theme = self.theme
         if theme is not None:  # Panel and row highlight first; Qt then draws icons and text on top.
             p = QPainter(self)
@@ -188,10 +235,11 @@ class GlassMenu(QMenu):
             self._paint_separators(p)
             p.end()
         super().paintEvent(e)
-        if theme is None or not self._switch_level:
+        if theme is None:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        self._paint_rings(p)
         for action in self.actions():
             if not action.property("switch") or id(action) not in self._switch_level:
                 continue
