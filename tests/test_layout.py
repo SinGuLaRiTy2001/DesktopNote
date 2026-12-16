@@ -11,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QImage, QPainter, QRegion  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget  # noqa: E402
 
@@ -165,6 +166,44 @@ class LeadSwitchTest(unittest.TestCase):
         finally:
             win.close()
             win.deleteLater()
+
+
+class DueTimeTest(unittest.TestCase):
+    """The calendar icon beside a reminder's date."""
+
+    def test_the_icon_is_whole_and_level_with_the_digits(self):
+        for text_scale in TEXT_SCALES:
+            item = Item(type="reminder", text="x", due="2030-01-01T09:00")
+            win = NoteWindow(Note(items=[item]), LIGHT, 60, text_scale)
+            button = win.rows[0].due_btn
+            button.setText("0000")
+            for dpr in (1.0, 1.25, 1.5, 2.0):
+                for shift in (0.0, 0.25, 0.5, 0.75):  # Rows start at fractions of a device pixel.
+                    with self.subTest(text_scale=text_scale, dpr=dpr, shift=shift):
+                        icon, digits = self.ink(button, dpr, shift)
+                        whole = button.icon_px * dpr * 19.3 / 24  # The ink is 19.3 of the 24 units high.
+                        self.assertAlmostEqual(icon[1] - icon[0], whole, delta=2, msg="whole")
+                        self.assertAlmostEqual(sum(icon) / 2, sum(digits) / 2, delta=1, msg="level")
+            win.close()
+            win.deleteLater()
+
+    @staticmethod
+    def ink(button, dpr: float, shift: float) -> list[tuple[int, int]]:
+        """Returns the top and bottom of the icon and of the digits, in device pixels, painted at dpr."""
+        width, height = round(button.width() * dpr), round(button.height() * dpr) + 2
+        image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.translate(0, shift)
+        painter.scale(dpr, dpr)
+        button.render(painter, QPoint(), QRegion(), QWidget.RenderFlag(0))
+        painter.end()
+        split = round((button.PAD_LEFT + button.GAP / 2 + button.icon_px) * dpr)
+        spans = []
+        for columns in (range(split), range(split, image.width())):
+            rows = [y for y in range(image.height()) if any(image.pixelColor(x, y).alpha() > 60 for x in columns)]
+            spans.append((rows[0], rows[-1] + 1))
+        return spans
 
 
 if __name__ == "__main__":

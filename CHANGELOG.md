@@ -35,6 +35,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   longer looks smaller.
 - At 125 % display scaling, some menu separators looked thicker than others and ran over the
   menu's border; they are now all alike, as in the tray menu.
+- The calendar icon beside a reminder's date was cut off at the bottom at some text sizes, and
+  could sit lower than the date.
 - At 125 % display scaling, a thin gap showed between a menu separator and the highlight of the
   option below it.
 - At 125 % or 150 % display scaling, the pencil in an empty note's hint looked distorted.

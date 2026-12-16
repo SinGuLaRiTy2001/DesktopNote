@@ -28,7 +28,6 @@ from PySide6.QtGui import (
     QFont,
     QFontMetrics,
     QFontMetricsF,
-    QGuiApplication,
     QIcon,
     QImage,
     QLinearGradient,
@@ -50,6 +49,9 @@ from PySide6.QtWidgets import (
     QLayout,
     QSizePolicy,
     QSpacerItem,
+    QStyle,
+    QStyleOptionToolButton,
+    QStylePainter,
     QTextEdit,
     QToolButton,
     QVBoxLayout,
@@ -73,36 +75,26 @@ FADE_LINES = 1.2  # The cut-off text fades out over this many lines.
 
 
 @lru_cache(maxsize=32)
-def _midline_offset(family: str, point_size: float, dpr: float) -> float:
-    """Measures the digit-ink midline offset by rendering a "0"; see `glyph_midline_offset`."""
+def _digit_middle(family: str, point_size: float, dpr: float) -> float:
+    """Returns how far the middle of the digits is above their baseline, in device pixels.
+
+    Measured from a rendered "0", because hinting makes font metrics drift.
+    """
     font = QFont(family)
     font.setPointSizeF(point_size)
     fm = QFontMetricsF(font)
-    w, h = math.ceil(fm.horizontalAdvance("0") + 4), math.ceil(fm.height())
+    w, h = math.ceil(fm.horizontalAdvance("0") + 4), math.ceil(fm.height()) + 2
     img = QImage(round(w * dpr), round(h * dpr), QImage.Format_ARGB32_Premultiplied)
     img.setDevicePixelRatio(dpr)
     img.fill(Qt.transparent)
+    baseline = round(fm.ascent() * dpr)
     p = QPainter(img)
     p.setFont(font)
     p.setPen(Qt.black)
-    p.drawText(QPointF(2, fm.ascent()), "0")
+    p.drawText(QPointF(2, baseline / dpr), "0")
     p.end()
     rows = [y for y in range(img.height()) if any(img.pixelColor(x, y).alpha() > 96 for x in range(img.width()))]
-    if not rows:
-        return 0.0
-    ink_mid = (rows[0] + rows[-1] + 1) / 2 / dpr
-    return round((ink_mid - fm.height() / 2) * 2) / 2  # Rounded to half pixels.
-
-
-def glyph_midline_offset(font: QFont) -> float:
-    """Returns how far the digits' visual middle sits below the centre of the font's line box.
-
-    Measured from rendered glyphs, because hinting makes font metrics drift. Icons centred on a
-    text line are moved down by this amount to sit on the text's midline.
-    """
-    screen = QGuiApplication.primaryScreen()
-    dpr = screen.devicePixelRatio() if screen is not None else 1.0
-    return _midline_offset(font.family(), font.pointSizeF(), dpr)
+    return baseline - (rows[0] + rows[-1] + 1) / 2 if rows else 0.0
 
 
 # --- Text editor -------------------------------------------------------------
@@ -1061,6 +1053,61 @@ class LeadButton(QToolButton):
         p.restore()
 
 
+class DueButton(QToolButton):
+    """A reminder's due time: the calendar icon and the date, centred on each other.
+
+    Qt places the icon and the text separately and rounds each to pixels, so at 125 % and 150 %
+    they can end up more than a pixel apart, differently in each row. Here both are drawn from
+    one baseline on a whole device pixel.
+
+    Attributes:
+        color: Colour of the icon and the text.
+        icon_px: Edge length of the icon in logical pixels.
+        PAD_LEFT: Px left of the icon's cell, the left padding in note_qss.
+        PAD_BOTTOM: Px below the cell of the icon and the text, the bottom padding in note_qss.
+        GAP: Px that the icon's cell is wider than the icon, half on each side.
+    """
+
+    PAD_LEFT, PAD_BOTTOM, GAP = 6, 2, 4
+    _ICON_MIDDLE = 11.75 / 24  # The middle of the calendar's ink, as a share of the icon's height.
+
+    def __init__(self, parent: QWidget):
+        """Builds a button without a date.
+
+        Args:
+            parent: The row it belongs to.
+        """
+        super().__init__(parent)
+        self.color = "#000000"
+        self.icon_px = 12
+
+    @override
+    def paintEvent(self, _):
+        p = QStylePainter(self)
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        option.text, option.icon = "", QIcon()
+        p.drawComplexControl(QStyle.CC_ToolButton, option)  # The pressed background.
+
+        font = self.font()
+        fm = QFontMetrics(font)
+        at = p.deviceTransform()
+        dpr, origin = at.m22(), at.dy()
+        # Device pixels from here: the text where Qt centres it, then the icon on the digits.
+        top = (self.height() - self.PAD_BOTTOM - fm.height() + 1) // 2
+        baseline = round(origin + (top + fm.ascent()) * dpr)
+        middle = baseline - _digit_middle(font.family(), font.pointSizeF(), dpr)
+        icon_top = round(middle - self._ICON_MIDDLE * self.icon_px * dpr)
+
+        p.setFont(font)
+        p.setPen(css_color(self.color))
+        left = self.PAD_LEFT + self.icon_px + self.GAP
+        p.drawText(QPointF(left, (baseline - origin) / dpr), self.text())
+        p.setRenderHint(QPainter.Antialiasing)
+        icons.renderer("calendar", self.color).render(
+            p, QRectF(self.PAD_LEFT + self.GAP / 2, (icon_top - origin) / dpr, self.icon_px, self.icon_px))
+
+
 class _LiftShadow(QWidget):
     """The soft shadow under a lifted row, drawn behind it in the row's parent.
 
@@ -1308,9 +1355,9 @@ class ItemRow(QWidget):
         self.link.hide()
         col.addWidget(self.link)
 
-        self.due_btn: QToolButton | None = None
+        self.due_btn: DueButton | None = None
         if item.type == "reminder":
-            self.due_btn = QToolButton(self)
+            self.due_btn = DueButton(self)
             self.due_btn.setObjectName("dueButton")
             self.due_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
             self.due_btn.setIconSize(QSize(12, 12))
@@ -1501,7 +1548,6 @@ class ItemRow(QWidget):
 
     ICON = 19  # The lead's icon at scale 1.0.
     DUE_ICON = 12
-    DUE_PAD_BOTTOM = 2  # The due button's bottom padding in note_qss.
     DUE_CHROME = 19  # Due label: 6 px left padding + Qt's icon/text spacing and margins (measured).
     ICON_FOLLOW = 0.6  # Icons grow with the text, a little less than it.
 
@@ -1509,8 +1555,8 @@ class ItemRow(QWidget):
         """Scales the text by ``scale`` and the icons by a damped factor (``ICON_FOLLOW``).
 
         The padding puts a one-line row's capitals on the row's middle, and the lead's circle
-        fills the row less LEAD_INSET all round, so the icon centres on the first line. Icon sizes
-        are nudged to keep an even leftover inside their buttons so they never sit on a half pixel.
+        fills the row less LEAD_INSET all round, so the icon centres on the first line. Its size
+        is nudged to keep an even leftover inside its button so it never sits on a half pixel.
         """
         font = QFont(self.editor.font())
         base = QFont(font)
@@ -1523,13 +1569,11 @@ class ItemRow(QWidget):
         self._del_dy = round(mid(QFontMetricsF(font)) - mid(QFontMetricsF(base)))
         self._place_delete()
         self._icon_px = round(self.ICON * k)
-        self._due_icon_px = round(self.DUE_ICON * k)
+        self._due_icon_px = 2 * math.ceil(round(self.DUE_ICON * k) / 2)  # Up to an even size, to stay legible.
         if self.due_btn is not None:
             due = QFont(self.due_btn.font())
             due.setPointSizeF(DUE_PT * scale)
             self.due_btn.setFont(due)
-            if (self.due_btn.sizeHint().height() - self._due_icon_px) % 2:  # Odd: icon on a half pixel.
-                self._due_icon_px += 1
             self.due_btn.setIconSize(QSize(self._due_icon_px, self._due_icon_px))
         top, height = self._padding(font)
         self.line_height = height - top - self.PAD_BOTTOM
@@ -1615,20 +1659,6 @@ class ItemRow(QWidget):
             self.lead.setToolTip(tr("item.mark_undone" if item.done else "item.mark_done"))
             self._refresh_due(state, now)
 
-    def _due_icon_dy(self) -> float:
-        """Returns how far to draw the calendar icon down so it sits on the label's midline.
-
-        Qt places the icon and the text separately, each rounded to whole pixels, and the icon
-        in a box DUE_PAD_BOTTOM px shorter (see note_qss).
-        """
-        font, ip = self.due_btn.font(), self._due_icon_px
-        height = self.due_btn.sizeHint().height()
-        text_mid = (height - QFontMetrics(font).height()) // 2 + QFontMetricsF(font).height() / 2
-        text_mid += glyph_midline_offset(font)
-        _, top, _, bottom = icons.ink_box("calendar", ip)
-        icon_mid = (height - self.DUE_PAD_BOTTOM - ip) // 2 + (top + bottom) / 2
-        return round((text_mid - icon_mid) * 2) / 2  # To half pixels.
-
     def _lead_dy(self, name: str) -> float:
         """Returns how far to move a lead icon down so its ink centres where the to-do circle's does."""
         _, top, _, bottom = icons.ink_box(name, self._icon_px)
@@ -1652,9 +1682,7 @@ class ItemRow(QWidget):
         color = {"soon": theme.orange, "overdue": theme.red}.get(state, theme.secondary)
         self.due_btn.setText(label)
         self.due_btn.setToolTip(tip)
-        due_icon = QIcon()
-        due_icon.addPixmap(icons.pixmap("calendar", color, self._due_icon_px, dy=self._due_icon_dy()))
-        self.due_btn.setIcon(due_icon)
+        self.due_btn.color, self.due_btn.icon_px = color, self._due_icon_px
         if self.due_btn.property("state") != state:  # Re-polish for the state colour only on change.
             self.due_btn.setProperty("state", state)
             self.due_btn.style().unpolish(self.due_btn)
