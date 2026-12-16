@@ -38,8 +38,11 @@ PRUNE = [
     "PySide6/opengl32sw.dll",  # Software OpenGL fallback; the app draws with the raster engine.
     "libcrypto-3-x64.dll", "libssl-3-x64.dll",  # OpenSSL for Qt's OpenSSL TLS plugin, removed below.
     "PySide6/translations",  # Qt's own translations; the app ships its own texts.
-    "PySide6/plugins/generic", "PySide6/plugins/iconengines", "PySide6/plugins/imageformats",
+    "PySide6/plugins/generic", "PySide6/plugins/iconengines",
     "PySide6/plugins/networkinformation", "PySide6/plugins/platforminputcontexts",
+    # Qt reads PNG and BMP itself; the JPEG, GIF and WebP plugins stay for images.SUFFIXES.
+    *(f"PySide6/plugins/imageformats/{name}.dll"
+      for name in ("qicns", "qico", "qpdf", "qsvg", "qtga", "qtiff", "qwbmp")),
     # Update checks use HTTPS through Windows' own TLS (qschannelbackend.dll), so OpenSSL stays out.
     "PySide6/plugins/tls/qopensslbackend.dll", "PySide6/plugins/tls/qcertonlybackend.dll",
     "PySide6/plugins/platforms/qoffscreen.dll", "PySide6/plugins/platforms/qminimal.dll",
