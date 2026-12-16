@@ -5,6 +5,7 @@ Builds a real menu; CI runs it with QT_QPA_PLATFORM=offscreen.
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -79,6 +80,28 @@ class WidgetRowEnterTest(unittest.TestCase):
         self.move(top - 5, top - 5)
         self.move(top + 10, top + 10)
         self.assertTrue(self.row.underMouse())
+
+
+class HighlightTest(unittest.TestCase):
+    """The row highlight beside separators."""
+
+    def test_the_highlight_meets_the_separators_at_every_scale(self):
+        owner = QWidget()
+        menu = glass_menu(LIGHT, owner)
+        for _ in range(4):
+            menu.addAction("Row")
+            menu.addSeparator()
+        menu.addAction("Row")
+        menu.resize(menu.sizeHint())
+        actions = menu.actions()
+        for dpr in (1.0, 1.25, 1.5, 1.75, 2.0):
+            with mock.patch.object(menu, "devicePixelRatioF", return_value=dpr):
+                for i in range(1, len(actions), 2):
+                    with self.subTest(dpr=dpr, separator=i):
+                        top, bottom = menu._separator_line(actions[i])
+                        self.assertAlmostEqual(menu._highlight_rect(actions[i - 1]).bottom(), top)
+                        self.assertAlmostEqual(menu._highlight_rect(actions[i + 1]).top(), bottom)
+        owner.deleteLater()
 
 
 if __name__ == "__main__":

@@ -139,19 +139,36 @@ class GlassMenu(QMenu):
         path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.RADIUS, self.RADIUS)
         return path
 
-    def _paint_separators(self, p: QPainter) -> None:
-        """Paints each separator as a line of whole device pixels, from border to border."""
+    def _separator_line(self, action) -> tuple[float, float]:
+        """Returns the top and bottom of a separator's line, on whole device pixels."""
         # At 125 % a 1 px line lands on one or two device rows depending on its position, so
         # separators in one menu could differ in thickness. Snapped, they all look the same.
         dpr = self.devicePixelRatioF()
-        thickness = max(1, round(dpr)) / dpr
+        top = round(self.actionGeometry(action).top() * dpr)
+        return top / dpr, (top + max(1, round(dpr))) / dpr
+
+    def _highlight_rect(self, action) -> QRectF:
+        """Returns the highlight of a row, from edge to edge and right up to the separators beside it."""
+        dpr = self.devicePixelRatioF()
+        row = self.actionGeometry(action)
+        top, bottom = round(row.top() * dpr) / dpr, round((row.top() + row.height()) * dpr) / dpr
+        shown = [a for a in self.actions() if a.isVisible()]
+        at = shown.index(action) if action in shown else -1
+        if at > 0 and shown[at - 1].isSeparator():
+            top = self._separator_line(shown[at - 1])[1]
+        if 0 <= at < len(shown) - 1 and shown[at + 1].isSeparator():
+            bottom = self._separator_line(shown[at + 1])[0]
+        return QRectF(0, top, self.width(), bottom - top)
+
+    def _paint_separators(self, p: QPainter) -> None:
+        """Paints the separators from border to border."""
         color = css_color(self.theme.separator)
         p.save()
         p.setRenderHint(QPainter.Antialiasing, False)
         for action in self.actions():
             if action.isSeparator() and action.isVisible():
-                top = round(self.actionGeometry(action).top() * dpr) / dpr
-                p.fillRect(QRectF(WINDOW_BORDER, top, self.width() - 2 * WINDOW_BORDER, thickness), color)
+                top, bottom = self._separator_line(action)
+                p.fillRect(QRectF(WINDOW_BORDER, top, self.width() - 2 * WINDOW_BORDER, bottom - top), color)
         p.restore()
 
     def paintEvent(self, e):
@@ -164,8 +181,7 @@ class GlassMenu(QMenu):
             p.fillPath(panel, css_color(theme.menu_bg))
             p.setClipPath(panel)
             if self._lit is not None and self._lit in self.actions():
-                row_rect = self.actionGeometry(self._lit)
-                p.fillRect(QRectF(0, row_rect.top(), self.width(), row_rect.height()), css_color(theme.menu_hover))
+                p.fillRect(self._highlight_rect(self._lit), css_color(theme.menu_hover))
             p.setClipping(False)
             p.setPen(QPen(css_color(theme.separator), 1))
             p.drawPath(panel)

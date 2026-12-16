@@ -35,6 +35,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   menu's border; they are now all alike, as in the tray menu.
 - At 125 % or 150 % display scaling, the pencil in an empty note's hint looked distorted.
 - An item's hover highlight keeps as far from the note's right edge as from its left.
+- At 125 % display scaling, a thin gap showed between a menu separator and the highlight of the
+  option below it.
 - Dragging a note or panel onto a monitor with another display scale no longer makes it flicker
   between the two sizes.
 
