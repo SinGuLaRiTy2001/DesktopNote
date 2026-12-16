@@ -45,8 +45,8 @@ line lets scripts and AI agents add to your notes too.
   monitor to tuck it away, or snap it to a tucked-away note; it slides out when the cursor reaches it.
 - Mixed-DPI multi-monitor support: move notes between monitors with different Windows display
   scaling, and they keep their size.
-- A system tray menu to create notes, bring them all to the front, jump to a note by name and
-  change settings.
+- A system tray menu to create notes, bring them all to the front, jump to a note by name, see
+  how much of each is done, and change settings.
 - Smooth, eased animations, English and Simplified Chinese, and five text sizes.
 
 ### Automation and reliability
