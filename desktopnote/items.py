@@ -36,6 +36,7 @@ from PySide6.QtGui import (
     QPalette,
     QPen,
     QPixmap,
+    QTextBlock,
     QTextBlockFormat,
     QTextCursor,
     QTextDocument,
@@ -206,19 +207,24 @@ class AutoTextEdit(QTextEdit):
         quiet = self.blockSignals(True)  # The text is unchanged: no edit to report.
         self._laid_width = width = self.image_width()
         full = self._markdown is not None and self._markdown.full
-        inside = False  # Whether the line before opened or continued fenced code.
+        boxes = md_edit.code_boxes(doc) if full else []
+        box = boxes.pop(0) if boxes else None
         block = doc.begin()
         while block.isValid():
-            state = max(0, block.userState())
-            source = markdown.image_source(block.text()) if full and not (inside or state) else None
+            boxed = box is not None and box[0].blockNumber() <= block.blockNumber()
+            source = markdown.image_source(block.text()) if full and not boxed else None
             picture = (images.height_for(source, width) or 0.0) if source else 0.0
-            opens = (bool(state) and not inside) or bool(source)
-            closes = (inside and not state) or bool(source)
+            opens = bool(source) or boxed and block == box[0]
+            closes = bool(source) or boxed and block == box[1]
+            above = self._code_pad(block) if boxed and opens else 0
+            if not block.previous().isValid():
+                top = above
+            below = self._code_pad(block) if boxed and closes else picture
             wanted = {
-                QTextFormat.BlockLeftMargin: CODE_PAD if inside or state else 0,
-                QTextFormat.BlockRightMargin: CODE_PAD if inside or state else 0,
-                QTextFormat.BlockTopMargin: CODE_GAP if opens and block.previous().isValid() else 0,
-                QTextFormat.BlockBottomMargin: picture + (CODE_GAP if closes and block.next().isValid() else 0),
+                QTextFormat.BlockLeftMargin: CODE_PAD if boxed else 0,
+                QTextFormat.BlockRightMargin: CODE_PAD if boxed else 0,
+                QTextFormat.BlockTopMargin: above + (CODE_GAP if opens and block.previous().isValid() else 0),
+                QTextFormat.BlockBottomMargin: below + (CODE_GAP if closes and block.next().isValid() else 0),
                 md_edit.IMAGE_SOURCE: source,
             }
             fmt = QTextBlockFormat(block.blockFormat())
@@ -232,15 +238,23 @@ class AutoTextEdit(QTextEdit):
             if fmt != block.blockFormat():
                 cursor.setPosition(block.position())
                 cursor.setBlockFormat(fmt)
-            inside = bool(state)
+            if boxed and closes:
+                box = boxes.pop(0) if boxes else None
             block = block.next()
-        # Qt leaves out the last line's bottom margin, so a picture at the end takes the document's.
+        # Qt leaves out the first line's top margin and the last one's bottom margin, so a box or a
+        # picture there takes the document's.
         root = doc.rootFrame()
         frame = root.frameFormat()
-        if frame.bottomMargin() != DOC_MARGIN + picture:
-            frame.setBottomMargin(DOC_MARGIN + picture)
+        if (frame.topMargin(), frame.bottomMargin()) != (DOC_MARGIN + top, DOC_MARGIN + below):
+            frame.setTopMargin(DOC_MARGIN + top)
+            frame.setBottomMargin(DOC_MARGIN + below)
             root.setFrameFormat(frame)
         self.blockSignals(quiet)
+
+    @staticmethod
+    def _code_pad(edge: QTextBlock) -> int:
+        """Returns the room between a code box's top or bottom and the line there: a bare fence is room itself."""
+        return 0 if md_edit.is_bare_fence(edge) else CODE_PAD
 
     def _new_code_line(self) -> bool:
         """Starts a new line inside fenced code, keeping its inset; True if the caret is in code.
@@ -248,16 +262,20 @@ class AutoTextEdit(QTextEdit):
         Qt's own Enter would clear an empty code line's inset instead, which comes straight back,
         so the key would seem to do nothing.
         """
-        cursor = self.textCursor()
-        if not cursor.blockFormat().hasProperty(QTextFormat.BlockLeftMargin):
+        if not self.textCursor().blockFormat().hasProperty(QTextFormat.BlockLeftMargin):
             return False
+        self._new_line()
+        return True
+
+    def _new_line(self) -> None:
+        """Starts a new line at the caret, replacing any selection."""
+        cursor = self.textCursor()
         cursor.beginEditBlock()
         cursor.removeSelectedText()
         cursor.insertBlock()
         cursor.endEditBlock()
         self.setTextCursor(cursor)
         self.ensureCursorVisible()
-        return True
 
     def _reveal_marks(self) -> None:
         """Shows the Markdown marks while the text is edited and focused, else hides them."""
@@ -348,25 +366,11 @@ class AutoTextEdit(QTextEdit):
 
     def code_blocks(self) -> list[tuple[float, float]]:
         """Returns the top and bottom of each fenced code block, fences included, in editor pixels."""
-        doc = self.document()
-        layout = doc.documentLayout()
-        blocks: list[tuple[float, float]] = []
-        span: tuple[float, float] | None = None
-        inside = False  # Whether the line before opened or continued fenced code.
-        block = doc.begin()
-        while block.isValid():
-            state = max(0, block.userState())
-            if inside or state:
-                rect = layout.blockBoundingRect(block)  # The lines only: the room around the box is not in it.
-                span = (rect.top() if span is None else span[0], rect.bottom())
-            elif span is not None:
-                blocks.append(span)
-                span = None
-            inside = bool(state)
-            block = block.next()
-        if span is not None:
-            blocks.append(span)
-        return blocks
+        if self._markdown is None:
+            return []
+        rect = self.document().documentLayout().blockBoundingRect  # The line only, without the room around it.
+        return [(rect(first).top() - self._code_pad(first), rect(last).bottom() + self._code_pad(last))
+                for first, last in md_edit.code_boxes(self.document())]
 
     def image_width(self) -> float:
         """Returns the width pictures show at, a code box's: from the text to as far from the row's right edge."""
@@ -709,6 +713,9 @@ class AutoTextEdit(QTextEdit):
             return True
         if e.key() in (Qt.Key_Return, Qt.Key_Enter) and not mods and self._markdown.full:
             return md_edit.continue_list(self) or self._new_code_line()
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and mods == Qt.ShiftModifier:
+            self._new_line()  # Qt's own puts a break inside the line, which hides fences and marks after it.
+            return True
         return False
 
 

@@ -23,7 +23,7 @@ class Span(NamedTuple):
         start: Index of the run's first character in the line.
         end: Index after its last character.
         role: "mark" (syntax to show faint), "bold", "italic", "strike", "code", "link",
-            "h1", "h2", "h3", "quote", "bullet" (a list's marker) or "fence" (a line of fenced code).
+            "h1", "h2", "h3", "quote", "bullet" (a list's marker) or "fence" (fenced code).
             An image's line is all "mark": the picture shows in its place.
     """
 
@@ -32,13 +32,33 @@ class Span(NamedTuple):
     role: str
 
 
+class Line(NamedTuple):
+    """A parsed line.
+
+    Attributes:
+        spans: Its marks and styled runs.
+        fence: The backticks of the fence still open after it, or 0.
+        boxed: Whether it belongs in a code block's box: fenced code, or its fences.
+        bare: Whether it is a fence without code.
+    """
+
+    spans: list[Span]
+    fence: int = 0
+    boxed: bool = False
+    bare: bool = False
+
+
 _HEADING = re.compile(r"(#{1,3}) +")
 _QUOTE = re.compile(r"> ?")
 _BULLET = re.compile(r"( *)([-*+]) +")
 _NUMBER = re.compile(r"( *)(\d{1,9})([.)]) +")
 
 _IMAGE = re.compile(r"\s*!\[[^\]\n]*\]\(([^)\s]+)\)\s*")
-_CODE = re.compile(r"(`+)(.+?)\1")
+_CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+_TICKS = re.compile(FENCE + "`*")
+# What may follow an opening fence unseen: a language ("python", "c++") or R's "{r}".
+_LANGUAGE = re.compile(r"\s*(?:\w[\w+#.:/-]*|\{\.?\w+\})?\s*")
+_MARKER = re.compile(r" *(?:[-*+]|\d{1,9}[.)]|>) *")
 _LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
 _URL = re.compile(r"https?://[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'\"]")
 # A closing mark may follow a space ("**Hello **"); an opening one must not, so "a ** b" stays plain.
@@ -101,37 +121,63 @@ def inline_spans(line: str, offset: int = 0) -> list[Span]:
     return sorted(spans)
 
 
-def line_spans(line: str, full: bool = True, in_fence: bool = False) -> tuple[list[Span], bool]:
-    """Returns the spans of one line, and whether the next line is inside fenced code.
+def line_spans(line: str, full: bool = True, fence: int = 0) -> Line:
+    """Returns the spans of one line, and how it stands to fenced code.
+
+    Nothing but a language name is taken as part of a fence: code or text on the same line shows.
 
     Args:
         line: The line, without its line break.
         full: Whether block syntax (headings, lists, quotes, fences) applies; else inline only.
-        in_fence: Whether the line follows an opening ``` line that has not been closed.
+        fence: The backticks of the fence open before the line, or 0.
     """
     if not full:
-        return inline_spans(line), False
-    if line.lstrip().startswith(FENCE):
-        return [Span(0, len(line), "mark")], not in_fence
-    if in_fence:
-        return ([Span(0, len(line), "fence")] if line else []), True
+        return Line(inline_spans(line))
+    ticks = [m for m in _TICKS.finditer(line) if len(m.group()) >= fence]
+    first = ticks[0] if ticks else None
+    before, after = (line[:first.start()], line[first.end():]) if first else (line, "")
+    if fence:
+        if len(ticks) == 1 and not after.strip():  # Closes here, perhaps after the last of the code.
+            return _code_line(line, 0, first.start(), 0)
+        if len(ticks) == 1 and not before.strip() and after[0].isspace():  # Text after the closing fence.
+            start = len(line) - len(after.lstrip())
+            return Line([Span(0, start, "mark")] + inline_spans(line[start:], start))
+        return _code_line(line, 0, len(line), fence)
+    if first and not before.strip():
+        width = len(first.group())
+        if len(ticks) == 1:
+            start = len(line) if _LANGUAGE.fullmatch(after) else first.end()
+            return _code_line(line, start, len(line), width)
+        if len(ticks) == 2 and len(ticks[1].group()) == width and not line[ticks[1].end():].strip():
+            return _code_line(line, first.end(), ticks[1].start(), 0)  # All on one line.
+    elif len(ticks) == 1 and (not after.strip() or _MARKER.fullmatch(before) and _LANGUAGE.fullmatch(after)):
+        spans = line_spans(before).spans + [Span(first.start(), len(line), "mark")]
+        return Line(spans, len(first.group()))  # The code starts on the next line.
     if image_source(line):
-        return [Span(0, len(line), "mark")], False
+        return Line([Span(0, len(line), "mark")])
     if m := _HEADING.match(line):
         role = "h" + str(len(m.group(1)))
         spans = [Span(0, m.end(), "mark")]
         if m.end() < len(line):
             spans.append(Span(m.end(), len(line), role))
-        return spans + inline_spans(line[m.end():], m.end()), False
+        return Line(spans + inline_spans(line[m.end():], m.end()))
     if m := _QUOTE.match(line):
         spans = [Span(0, m.end(), "mark")]
         if m.end() < len(line):
             spans.append(Span(m.end(), len(line), "quote"))
-        return spans + inline_spans(line[m.end():], m.end()), False
+        return Line(spans + inline_spans(line[m.end():], m.end()))
     if m := _BULLET.match(line) or _NUMBER.match(line):
         marker = len(m.group(1))
-        return [Span(marker, m.end(), "bullet")] + inline_spans(line[m.end():], m.end()), False
-    return inline_spans(line), False
+        return Line([Span(marker, m.end(), "bullet")] + inline_spans(line[m.end():], m.end()))
+    return Line(inline_spans(line))
+
+
+def _code_line(line: str, start: int, end: int, fence: int) -> Line:
+    """Returns a line in a code box with its code from start to end and marks around it."""
+    if not line[start:end].strip() and (start > 0 or end < len(line)):
+        return Line([Span(0, len(line), "mark")], fence, boxed=True, bare=True)
+    spans = [Span(0, start, "mark"), Span(start, end, "fence"), Span(end, len(line), "mark")]
+    return Line([s for s in spans if s.start < s.end], fence, boxed=True)
 
 
 def list_prefix(line: str) -> str | None:
@@ -154,9 +200,9 @@ def marker_length(line: str) -> int:
 
 def plain(text: str) -> str:
     """Returns the text with its Markdown marks removed, for labels such as the tray menu's."""
-    lines, in_fence = [], False
+    lines, fence = [], 0
     for line in text.splitlines():
-        spans, in_fence = line_spans(line, in_fence=in_fence)
+        spans, fence, *_ = line_spans(line, fence=fence)
         keep = [True] * len(line)
         for s in spans:
             if s.role in ("mark", "bullet"):  # A link's target is part of its marks.

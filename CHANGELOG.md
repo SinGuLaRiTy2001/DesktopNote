@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Code on the same line as its ` ``` ` no longer disappears: it shows in the code block's box, and
+  the text after the block stays outside it.
+- A code block typed with `Shift+Enter` gets its box at once, not only after a restart.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added

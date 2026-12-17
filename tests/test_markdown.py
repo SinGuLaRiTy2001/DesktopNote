@@ -26,7 +26,7 @@ _app.setQuitOnLastWindowClosed(False)
 
 def styled(line: str, full: bool = True) -> list[tuple[str, str]]:
     """Returns (text, role) for each span of a line."""
-    spans, _ = markdown.line_spans(line, full)
+    spans = markdown.line_spans(line, full).spans
     return [(line[s.start:s.end], s.role) for s in spans]
 
 
@@ -65,11 +65,47 @@ class ParseTest(unittest.TestCase):
 
     def test_fenced_code(self):
         lines = ["```", "**not bold**", "```", "**bold**"]
-        in_fence, roles = False, []
+        fence, roles = 0, []
         for line in lines:
-            spans, in_fence = markdown.line_spans(line, in_fence=in_fence)
+            spans, fence, *_ = markdown.line_spans(line, fence=fence)
             roles.append([s.role for s in spans])
         self.assertEqual(roles, [["mark"], ["fence"], ["mark"], ["mark", "bold", "mark"]])
+
+    def boxed(self, text):
+        """Returns what shows of each line while reading, with "|" before lines in a code box."""
+        fence, shown = 0, []
+        for line in text.split("\n"):
+            parsed = markdown.line_spans(line, fence=fence)
+            fence = parsed.fence
+            hidden = {i for s in parsed.spans if s.role == "mark" for i in range(s.start, s.end)}
+            shown.append("|" * parsed.boxed + "".join(ch for i, ch in enumerate(line) if i not in hidden))
+        return shown
+
+    def test_code_beside_a_fence_shows(self):
+        for text, shown in {
+            "```npm install```\nafter": ["|npm install", "after"],
+            "```print(1)\nx\n```\nafter": ["|print(1)", "|x", "|", "after"],
+            "```npm install\n```\nafter": ["|npm install", "|", "after"],
+            "```\nx\nprint(1)```\nafter": ["|", "|x", "|print(1)", "after"],
+            "```\nx\n``` and more": ["|", "|x", "and more"],
+            "Run: ```\nx\n```\nafter": ["Run: ", "|x", "|", "after"],
+            "- ```js\nx\n```\nafter": ["- ", "|x", "|", "after"],
+        }.items():
+            self.assertEqual(self.boxed(text), shown, text)
+
+    def test_only_a_language_hides_with_its_fence(self):
+        for info in ("", "python", " c++", "objective-c", "{r}"):
+            self.assertTrue(markdown.line_spans("```" + info).bare, info)
+        for code in ("print(1)", "npm install", "x = 1", "./run.sh"):
+            self.assertFalse(markdown.line_spans("```" + code).bare, code)
+
+    def test_a_longer_fence_holds_shorter_ones(self):
+        self.assertEqual(self.boxed("````\n```\nx\n```\n````\nafter"), ["|", "|```", "|x", "|```", "|", "after"])
+
+    def test_code_in_a_sentence_stays_inline(self):
+        self.assertEqual(self.boxed("Run ```npm i``` now\nafter"), ["Run npm i now", "after"])
+        self.assertEqual(self.boxed("```a``` or ```b```\nafter"), ["a or b", "after"])
+        self.assertEqual(styled("```", full=False), [], "backticks alone are no inline code")
 
     def test_plain_drops_marks_for_labels(self):
         self.assertEqual(markdown.plain("# Title\n- **buy** [milk](https://x.y)"), "Title\nbuy milk")
@@ -280,12 +316,25 @@ class NoteMarkdownTest(unittest.TestCase):
         layout = row.editor.document().documentLayout()
         block = row.editor.document().findBlockByNumber
         rect = lambda n: layout.blockBoundingRect(block(n))  # noqa: E731
-        expected = [(rect(1).top(), rect(3).bottom()), (rect(5).top(), rect(6).bottom())]
+        expected = [(rect(1).top(), rect(3).bottom()), (rect(5).top(), rect(6).bottom() + CODE_PAD)]
         self.assertEqual(row.editor.code_blocks(), expected, "the second fence is still open at the end")
         self.assertEqual(rect(1).top() - rect(0).bottom(), CODE_GAP, "room above a box")
         self.assertEqual(rect(4).top() - rect(3).bottom(), CODE_GAP, "and below it")
+        row.editor.setPlainText("```\na\n```\n```\nb\n```")
+        self.assertEqual(len(row.editor.code_blocks()), 2, "blocks right below each other keep their own boxes")
         row.editor.setPlainText("No code")
         self.assertEqual(row.editor.code_blocks(), [])
+
+    def test_a_one_line_block_has_room_in_its_box(self):
+        row = self.win.rows[0]
+        for text in ("```return 1```", "Intro\n```return 1```\nOutro"):
+            row.editor.setPlainText(text)
+            QTest.qWait(20)
+            doc = row.editor.document()
+            line = doc.documentLayout().blockBoundingRect(doc.findBlockByNumber(text.count("\n") // 2))
+            self.assertEqual(row.editor.code_blocks(), [(line.top() - CODE_PAD, line.bottom() + CODE_PAD)])
+            self.assertGreaterEqual(line.top() - CODE_PAD, 0, "the box is not cut off at the top")
+            self.assertLessEqual(line.bottom() + CODE_PAD, row.editor.height(), "nor at the bottom")
 
     def test_hidden_fences_keep_room_around_code(self):
         row = self.win.rows[0]
@@ -365,6 +414,17 @@ class NoteMarkdownTest(unittest.TestCase):
         for _ in range(2):
             QTest.keyClick(row.editor, Qt.Key_Return)
         self.assertEqual(row.item.text, "```\ncode\n\n\n```\n\n", "one Enter, one line after the block too")
+
+    def test_shift_enter_starts_a_line_of_its_own(self):
+        self.win.set_editing(True)
+        row = self.win.rows[0]
+        row.editor.setPlainText("")
+        row.focus_editor()
+        for part in ("```", "code", "```"):
+            QTest.keyClicks(row.editor, part)
+            QTest.keyClick(row.editor, Qt.Key_Return, Qt.ShiftModifier)
+        self.assertEqual(row.item.text, "```\ncode\n```\n")
+        self.assertEqual(len(row.editor.code_blocks()), 1, "the fences are found at once, not after a restart")
 
     def test_rows_sit_centred_in_the_note(self):
         for row in self.win.rows:

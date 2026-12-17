@@ -9,6 +9,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
     QSyntaxHighlighter,
+    QTextBlock,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
@@ -23,9 +24,10 @@ from .theme import CODE_COLORS, CODE_FAMILIES
 
 HEADING_SCALE = {"h1": 1.35, "h2": 1.18, "h3": 1.0}  # Heading sizes over the body text; all are bold.
 CODE_SCALE = 0.94  # Monospace looks larger than the body font at the same size.
-# Block state of a line that opens or continues fenced code: IN_FENCE + the language id times
-# code_highlight.STATES + the code's own state. 0 is outside fenced code.
-IN_FENCE = 1
+# Block state of a line, 0 for plain text: the backticks of the fence open after it, up to
+# TICKS, the BOXED and BARE flags of markdown.Line, and from CODE up the language id times
+# code_highlight.STATES + the code's own state.
+TICKS, BOXED, BARE, CODE = 15, 16, 32, 64
 HIDDEN_PT = 0.1  # Hidden marks: this small, they take no width and leave the line height as it is.
 FENCE_ROOM = 0.4  # Hidden fence lines keep this share of the body size: room above and below code.
 ITALIC_ROOM = 0.18  # Space after an italic run, in widths of an "n", so its slant clears what follows.
@@ -107,24 +109,24 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     @override
     def highlightBlock(self, text: str) -> None:
         before = max(0, self.previousBlockState())
-        spans, after = markdown.line_spans(text, self.full, bool(before))
-        lang, code_state = divmod(before - IN_FENCE, code_highlight.STATES) if before else (0, 0)
+        spans, fence, boxed, bare = markdown.line_spans(text, self.full, before & TICKS)
+        lang, code_state = divmod(before // CODE, code_highlight.STATES)
+        if not before & TICKS:  # An opening fence names the language.
+            lang, code_state = code_highlight.language_id(text.rpartition(markdown.FENCE)[2]) if fence else 0, 0
         roles: list[set[str]] = [set() for _ in text]
-        if before and after:  # A line of code.
-            found, code_state = code_highlight.tokens(text, lang, code_state)
+        for code in (span for span in spans if span.role == "fence"):
+            found, code_state = code_highlight.tokens(text[code.start:code.end], lang, code_state)
             for start, end, kind in found:
-                for i in range(start, end):
+                for i in range(code.start + start, code.start + end):
                     roles[i].add("code:" + kind)
-        elif after:  # An opening fence names the language.
-            lang, code_state = code_highlight.language_id(text.lstrip()[len(markdown.FENCE):]), 0
-        if self.full and text.lstrip().startswith(markdown.FENCE):
+        if bare:
             for role in roles:
                 role.add("fence line")
-        self.setCurrentBlockState(IN_FENCE + lang * code_highlight.STATES + code_state if after else 0)
-        in_code = bool(before or after)
-        image = (markdown.image_source(text) if self.full and not before else None) or ""
+        state = min(fence, TICKS) | boxed * BOXED | bare * BARE
+        self.setCurrentBlockState(state + (lang * code_highlight.STATES + code_state) * CODE if fence else state)
+        image = (markdown.image_source(text) if self.full and not before & TICKS else None) or ""
         fmt = self.currentBlock().blockFormat()
-        if ((in_code != (fmt.leftMargin() > 0) or image != fmt.stringProperty(IMAGE_SOURCE))
+        if ((boxed != (fmt.leftMargin() > 0) or image != fmt.stringProperty(IMAGE_SOURCE))
                 and not self._block_check_queued):
             # Block formats cannot change while a block is styled: the editor lays them out afterwards.
             self._block_check_queued = True
@@ -197,6 +199,30 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             fmt.setFontLetterSpacing(0)
             fmt.setForeground(QColor(0, 0, 0, 0))
         return fmt
+
+
+def code_boxes(document: QTextDocument) -> list[tuple[QTextBlock, QTextBlock]]:
+    """Returns the first and last line of each code block's box, fences included."""
+    boxes: list[tuple[QTextBlock, QTextBlock]] = []
+    first: QTextBlock | None = None  # The first line of the box the line before is in, if its fence is open.
+    block = document.begin()
+    while block.isValid():
+        state = max(0, block.userState())
+        if state & BOXED:
+            if first is None:
+                first = block
+                boxes.append((block, block))
+            else:
+                boxes[-1] = (first, block)
+        if not (state & BOXED and state & TICKS):
+            first = None
+        block = block.next()
+    return boxes
+
+
+def is_bare_fence(block: QTextBlock) -> bool:
+    """Returns whether a line is a fence without code, which is only room while its marks are hidden."""
+    return bool(max(0, block.userState()) & BARE)
 
 
 def _between(hidden: QTextCharFormat, shown: QTextCharFormat, t: float, base: float) -> QTextCharFormat:
@@ -327,8 +353,7 @@ def toggle_code_block(edit: QTextEdit) -> None:
     start, end = cursor.selectionStart(), cursor.selectionEnd()
     first, last = doc.findBlock(start), doc.findBlock(end)
     above, below = first.previous(), last.next()
-    fenced = (above.isValid() and below.isValid() and above.userState() > 0 and last.userState() > 0
-              and below.userState() <= 0 and below.text().strip() == markdown.FENCE)
+    fenced = any(box == (above, below) for box in code_boxes(doc)) and is_bare_fence(above) and is_bare_fence(below)
     cursor.beginEditBlock()
     if fenced:
         shift = -(len(above.text()) + 1)
