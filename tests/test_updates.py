@@ -8,6 +8,7 @@ import io
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -23,6 +24,13 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from desktopnote import updates  # noqa: E402
 
 _app = QApplication.instance() or QApplication(sys.argv)  # Other test modules need widgets.
+
+
+def wait_until(done) -> None:
+    """Runs the event loop until done() is true, for at most 30 s: a busy CI machine can take several."""
+    deadline = time.monotonic() + 30
+    while not done() and time.monotonic() < deadline:
+        QTest.qWait(20)
 
 
 def release(tag: str, prerelease: bool = False, draft: bool = False, assets: bool = True) -> dict:
@@ -106,10 +114,7 @@ class InstallTest(unittest.TestCase):
         updater.failed.connect(outcome.append)
         updater.start(updates.Release("9.9.9", "", QUrl.fromLocalFile(str(folder / "release.zip")).toString(),
                                       QUrl.fromLocalFile(str(folder / "release.zip.sha256")).toString()), data, app)
-        for _ in range(100):
-            if outcome:
-                break
-            QTest.qWait(20)
+        wait_until(lambda: outcome)
         self.assertEqual(outcome, ["the download does not match its checksum"])
         self.assertEqual(sorted(p.name for p in data.iterdir()), ["notes.json"], "no backup, no log")
         self.assertEqual(list(app.iterdir()), [], "the app folder is untouched")
@@ -140,17 +145,11 @@ class TimeoutTest(unittest.TestCase):
         updates.TIMEOUT_MS = self._timeout
         self.server.close()
 
-    def wait_for(self, outcome: list) -> None:
-        for _ in range(150):
-            if outcome:
-                return
-            QTest.qWait(20)
-
     def test_the_check_times_out(self):
         checker, outcome = updates.UpdateChecker("1.0.0", url=self.url), []
         checker.finished.connect(lambda release, error: outcome.append((release, error)))
         checker.check()
-        self.wait_for(outcome)
+        wait_until(lambda: outcome)
         self.assertEqual(len(outcome), 1)
         self.assertIsNone(outcome[0][0])
         self.assertTrue(outcome[0][1], "it says why")
@@ -161,7 +160,7 @@ class TimeoutTest(unittest.TestCase):
         updater.failed.connect(outcome.append)
         release = updates.Release("9.9.9", "", self.url, self.url)
         updater.start(release, Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp()))
-        self.wait_for(outcome)
+        wait_until(lambda: outcome)
         self.assertEqual(len(outcome), 1)
         self.assertTrue(outcome[0], "it says why")
 
@@ -198,10 +197,7 @@ class StageTest(unittest.TestCase):
         updater.ready.connect(lambda: outcome.append(("ready",)))
         updater.failed.connect(lambda error: outcome.append(("failed", error)))
         updater.start(release, data, app)
-        for _ in range(100):
-            if outcome and outcome[-1][0] != "stage":
-                break
-            QTest.qWait(20)
+        wait_until(lambda: outcome and outcome[-1][0] != "stage")
         return outcome
 
     def test_a_checksum_mismatch_stops_while_verifying(self):
@@ -318,10 +314,7 @@ class WorkerTest(unittest.TestCase):
         updater.failed.connect(lambda error: outcome.append(("failed", error)))
         with during or contextlib.nullcontext():
             updater.start(release, self.data, self.app, pid=0)
-            for _ in range(150):
-                if outcome and outcome[-1][0] != "stage":
-                    break
-                QTest.qWait(20)
+            wait_until(lambda: outcome and outcome[-1][0] != "stage")
             QTest.qWait(100)  # Anything emitted late would show up here.
         return outcome
 
@@ -377,10 +370,7 @@ class WorkerTest(unittest.TestCase):
                 mock.patch.object(updates, "prepare", side_effect=ValueError("boom")), \
                 self.assertLogs("desktopnote.updates", "ERROR"):
             flow.act()
-            for _ in range(150):
-                if flow.state == "failed":
-                    break
-                QTest.qWait(20)
+            wait_until(lambda: flow.state == "failed")
             QTest.qWait(100)
         self.assertEqual([state for state, _ in seen], ["downloading", "verifying", "preparing", "failed"])
         self.assertTrue(all(on_gui for _, on_gui in seen), "every state change runs on the GUI thread")
