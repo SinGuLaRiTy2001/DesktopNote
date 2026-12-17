@@ -391,6 +391,42 @@ def insert_images(edit: QTextEdit, sources: list[str]) -> None:
     edit.setTextCursor(cursor)
 
 
+def insert_markdown(edit: QTextEdit, text: str) -> None:
+    """Puts Markdown at the caret, replacing any selection, so that its block marks still count.
+
+    Text that starts with a block mark goes on a line of its own, unless it is a single line: that
+    joins the caret's line without the mark.
+    """
+    cursor = edit.textCursor()
+    cursor.beginEditBlock()
+    cursor.removeSelectedText()
+    line, column = cursor.block().text(), cursor.positionInBlock()
+    lines = text.split("\n")
+    mark = _BLOCK_PREFIX.match(text)
+    if line[:column].strip() and (mark or text.startswith(markdown.FENCE)):
+        if mark and (len(lines) == 1 or markdown.marker_length(line) == column):
+            text = text[mark.end():]
+        else:
+            text = "\n" + text
+    if line[column:].strip() and lines[-1].startswith(markdown.FENCE):
+        text += "\n"
+    cursor.insertText(text)
+    cursor.endEditBlock()
+    edit.setTextCursor(cursor)
+    edit.ensureCursorVisible()
+
+
+def open_fence(cursor: QTextCursor) -> int:
+    """Returns the backticks of the fence whose code a position is in, or 0 outside fenced code."""
+    block = cursor.block()
+    before = max(0, block.previous().userState()) & TICKS if block.previous().isValid() else 0
+    state = max(0, block.userState())
+    if before or not state & BOXED or state & BARE:
+        return before if state & BOXED else 0
+    ticks = re.match(r"\s*(`+)", block.text())
+    return len(ticks[1]) if cursor.positionInBlock() >= ticks.end() else 0
+
+
 def choose_images(edit: QTextEdit) -> None:
     """Asks for picture files and puts them at the caret (see insert_images)."""
     patterns = " ".join("*" + suffix for suffix in images.SUFFIXES)

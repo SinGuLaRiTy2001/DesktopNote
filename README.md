@@ -30,6 +30,7 @@ line lets scripts and AI agents add to your notes too.
 - Optional note titles, and items you reorder by click-and-hold, then drag.
 - Undo and redo for every change in a note, keyboard shortcuts, and text selection across items.
 - Markdown in items: headings, lists, links and code blocks with syntax colouring.
+- Copy and paste that keeps formatting between notes and other apps.
 - Pictures in notes, pasted or dropped in, and shown larger with a click.
 - Drag an item out of its note to open it in a panel of its own.
 - Find text in a note or in all notes.
@@ -99,6 +100,7 @@ you through the basics.
 | `Ctrl+Z`, `Ctrl+Y` | Undo and redo any change in the note |
 | `Ctrl+F` | Find; `Enter` and `Shift+Enter` go to the next and previous match |
 | `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X`, `Ctrl+K` | Bold, italic, strikethrough, link |
+| `Ctrl+Shift+V` | Paste without formatting |
 | `Esc` | Finish editing, or close the find bar |
 
 ## Command line

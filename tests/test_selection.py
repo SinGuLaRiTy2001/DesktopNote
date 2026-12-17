@@ -95,7 +95,7 @@ class SpanSelectionTest(unittest.TestCase):
     def test_copy_takes_one_line_per_item(self):
         editor = self.select_by_keys(0, downs=1)
         QTest.keyClick(editor, Qt.Key_C, Qt.ControlModifier)
-        self.assertEqual(QApplication.clipboard().text(), self.win.span.text())
+        self.assertEqual(QApplication.clipboard().text().replace("- [ ] ", ""), self.win.span.text())
         self.assertEqual(self.texts(), ["Alpha one", "Beta", "Gamma"])
 
     def test_moving_to_another_item_drops_the_old_selection(self):

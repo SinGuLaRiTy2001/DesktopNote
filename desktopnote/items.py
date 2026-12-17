@@ -59,7 +59,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, images, markdown, md_edit, motion, win_effects
+from . import icons, images, markdown, md_edit, motion, rich_text, win_effects
 from .compat import override
 from .dates import format_due, humanize_delta, reminder_state
 from .i18n import tr
@@ -656,14 +656,40 @@ class AutoTextEdit(QTextEdit):
         return []
 
     @override
+    def createMimeDataFromSelection(self):
+        cursor = self.textCursor()
+        text = cursor.selection().toPlainText()
+        if self._markdown is None:
+            return rich_text.mime_data(text)
+        return rich_text.mime_data(text, self.html_between(cursor.selectionStart(), cursor.selectionEnd()))
+
+    def html_between(self, start: int, end: int) -> str:
+        """Returns the text from start to end as HTML, its Markdown turned into formatting."""
+        cursor = self.textCursor()
+        cursor.setPosition(start)
+        full = self._markdown is not None and self._markdown.full
+        return rich_text.to_html(self.toPlainText()[start:end], full, md_edit.open_fence(cursor) if full else 0)
+
+    @override
     def canInsertFromMimeData(self, source):
-        return bool(self._pictures_in(source)) or super().canInsertFromMimeData(source)
+        return bool(self._pictures_in(source)) or source.hasHtml() or super().canInsertFromMimeData(source)
+
+    def paste_plain(self) -> None:
+        """Pastes the clipboard's text without its formatting."""
+        self.insertPlainText(QApplication.clipboard().text())
+        self.ensureCursorVisible()
 
     @override
     def insertFromMimeData(self, source):
         pictures = self._pictures_in(source)
         if not pictures:
-            super().insertFromMimeData(source)
+            full = self._markdown is not None and self._markdown.full
+            in_code = full and md_edit.open_fence(self.textCursor())
+            formatted = rich_text.markdown_from(source, full) if self._markdown is not None and not in_code else None
+            if formatted is None:
+                super().insertFromMimeData(source)
+            else:
+                md_edit.insert_markdown(self, formatted)
             return
         stored = [images.store_file(p) if isinstance(p, str) else images.store_image(QImage(p)) for p in pictures]
         md_edit.insert_images(self, [path for path in stored if path])
@@ -706,6 +732,7 @@ class AutoTextEdit(QTextEdit):
             (Qt.Key_I, Qt.ControlModifier): lambda: md_edit.toggle_inline(self, "*"),
             (Qt.Key_X, Qt.ControlModifier | Qt.ShiftModifier): lambda: md_edit.toggle_inline(self, "~~"),
             (Qt.Key_K, Qt.ControlModifier): lambda: md_edit.insert_link(self),
+            (Qt.Key_V, Qt.ControlModifier | Qt.ShiftModifier): self.paste_plain,
         }
         command = commands.get((e.key(), mods))
         if command is not None:

@@ -14,6 +14,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtGui import QKeySequence, QTextCursor
 from PySide6.QtWidgets import QApplication, QWidget
 
+from . import rich_text
 from .compat import override
 
 if TYPE_CHECKING:
@@ -124,8 +125,19 @@ class SpanSelection(QObject):
         return "\n".join(row.editor.toPlainText()[start:end] for row, start, end in self._ordered())
 
     def copy(self) -> None:
-        """Copies the selected text to the clipboard."""
-        QApplication.clipboard().setText(self.text())
+        """Copies the selected text to the clipboard, with its formatting and the state of to-dos.
+
+        To-dos and reminders selected from their start become Markdown tasks ("- [x] milk").
+        """
+        texts, html = [], []
+        for row, start, end in self._ordered():
+            text, formatted = row.editor.toPlainText()[start:end], row.editor.html_between(start, end)
+            if row.item.type != "text" and start == 0 and text:
+                text = f"- [{'x' if row.item.done else ' '}] {text}"
+                formatted = formatted.replace(">", ">☑ " if row.item.done else ">☐ ", 1)
+            texts.append(text)
+            html.append(formatted)
+        QApplication.clipboard().setMimeData(rich_text.mime_data("\n".join(texts), "".join(html)))
 
     def delete(self) -> ItemRow | None:
         """Deletes the selected text, joining what is left of the first and last items; returns the first row.
@@ -160,9 +172,15 @@ class SpanSelection(QObject):
         if first is not None and text:
             first.editor.insertPlainText(text)
 
-    def paste(self) -> None:
-        """Replaces the selected text with the clipboard's text."""
-        self.replace(QApplication.clipboard().text())
+    def paste(self, plain: bool = False) -> None:
+        """Replaces the selected text with the clipboard's text, without its formatting if plain."""
+        source = QApplication.clipboard().mimeData()
+        rows = self._ordered()
+        if not rows or not rows[0][0].editor.canInsertFromMimeData(source):
+            return
+        first = self.delete()
+        if first is not None:
+            first.editor.paste_plain() if plain else first.editor.insertFromMimeData(source)
 
     # --- Events --------------------------------------------------------------
     def _row_of(self, widget: QWidget) -> ItemRow | None:
@@ -210,7 +228,8 @@ class SpanSelection(QObject):
             return self._key(obj, ev)
         if kind == QEvent.ShortcutOverride and self.active() and (ev.matches(QKeySequence.Copy)
                                                                  or ev.matches(QKeySequence.Cut)
-                                                                 or ev.matches(QKeySequence.Paste)):
+                                                                 or ev.matches(QKeySequence.Paste)
+                                                                 or self._pastes_plain(ev)):
             ev.accept()  # Keeps the editor's own copy, cut and paste from running on its part.
             return True
         return False
@@ -260,6 +279,8 @@ class SpanSelection(QObject):
             self.copy()
         elif ev.matches(QKeySequence.Cut):
             self.cut()
+        elif self._pastes_plain(ev):
+            self.paste(plain=True)
         elif ev.matches(QKeySequence.Paste):
             self.paste()
         elif key == Qt.Key_Escape or key in _MOVES:
@@ -270,6 +291,11 @@ class SpanSelection(QObject):
         else:
             return False
         return True
+
+    @staticmethod
+    def _pastes_plain(ev) -> bool:
+        """Returns whether a key event is Ctrl+Shift+V."""
+        return ev.key() == Qt.Key_V and ev.modifiers() == Qt.ControlModifier | Qt.ShiftModifier
 
     _ARROWS = {Qt.Key_Up: QTextCursor.Up, Qt.Key_Down: QTextCursor.Down,
                Qt.Key_Left: QTextCursor.Left, Qt.Key_Right: QTextCursor.Right}

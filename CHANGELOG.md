@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Formatted text keeps its formatting between notes and other apps such as Word, email and web
+  pages: bold, italic, strikethrough, links, headings, lists, quotes and code. `Ctrl+Shift+V` pastes
+  the text alone.
+- To-dos and reminders copied together with other items keep their state, as `- [ ]` or `- [x]`.
+
 ### Fixed
 
 - Code on the same line as its ` ``` ` no longer disappears: it shows in the code block's box, and
