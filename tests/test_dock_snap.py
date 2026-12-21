@@ -1,4 +1,4 @@
-"""Dock-by-snapping tests: a note let go while snapped to a docked note hides at the same edge.
+"""Dock tests: which edge a note let go hides at, and the glass of a docked note.
 
 Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
@@ -9,9 +9,12 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtGui import QColor, QPainter, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from desktopnote import docking, motion  # noqa: E402
 from desktopnote.models import Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
 from desktopnote.snapping import Stick  # noqa: E402
@@ -80,6 +83,58 @@ class DockWhileEditingTest(unittest.TestCase):
         self.assertEqual(self.win.dock.edge, "right")
         self.assertTrue(self.win.dock.shown)
         self.assertFalse(self.win.dock.is_hidden())
+
+
+class DockedGlassTest(unittest.TestCase):
+    """A docked note shows what is behind it: a snapshot in place on the screen, or live glass."""
+
+    def setUp(self):
+        cursor = mock.patch.object(docking, "QCursor").start()  # Far from the note.
+        cursor.pos.return_value = QPoint(-9999, -9999)
+        self.addCleanup(mock.patch.stopall)
+        self.snapshot = mock.patch.object(motion, "acrylic_stand_in", side_effect=self.halves).start()
+        self.win = NoteWindow(Note(x=200, y=200, w=280, h=220), LIGHT, 60, 1.0)
+        self.win.show()
+        self.addCleanup(self.win.deleteLater)
+        self.addCleanup(self.win.close)
+        self.win.dock.drag_finished(True, [], "right")
+        QTest.qWait(docking.SLIDE_IN_MS + docking.FADE_MS + 200)
+
+    @staticmethod
+    def halves(rect, *_):
+        """Returns a snapshot of a desktop that is red in the left half of rect and blue in the right."""
+        pm = QPixmap(rect.size())
+        pm.fill(QColor("red"))
+        p = QPainter(pm)
+        p.fillRect(QRect(rect.width() // 2, 0, rect.width(), rect.height()), QColor("blue"))
+        p.end()
+        return pm
+
+    def test_the_backdrop_stays_in_place_while_the_note_slides(self):
+        self.assertTrue(self.win.solid)
+        self.win.dock._frost(self.win.dock._revealed())
+        for depth in (0, 60, 120):
+            self.win.dock._set_depth(depth)
+            img = self.win.grab().toImage()
+            y = img.height() - 30
+            left, right = img.pixelColor(130, y), img.pixelColor(150, y)
+            self.assertGreater(left.red(), left.blue(), f"red left of the middle, {depth} px in")
+            self.assertGreater(right.blue(), right.red(), f"blue right of the middle, {depth} px in")
+
+    def test_slid_out_it_is_live_glass_until_it_hides(self):
+        self.win.dock.reveal(hold=True)
+        self.assertTrue(self.win.solid, "a snapshot while it slides")
+        QTest.qWait(docking.SLIDE_MS + motion.HANDOVER_MS + 300)
+        self.assertFalse(self.win.solid)
+        self.assertEqual(self.win._backdrop_alpha, 0.0, "the snapshot has faded out")
+        self.win.dock.hide()
+        self.assertTrue(self.win.solid)
+
+    def test_a_hidden_note_renews_its_snapshot(self):
+        self.snapshot.reset_mock()
+        with mock.patch.object(docking, "FRESH_MS", 100):
+            QTest.qWait(600)
+        self.assertGreaterEqual(self.snapshot.call_count, 2)
 
 
 if __name__ == "__main__":

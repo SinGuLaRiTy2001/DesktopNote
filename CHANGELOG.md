@@ -17,6 +17,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Code on the same line as its ` ``` ` no longer disappears: it shows in the code block's box, and
   the text after the block stays outside it.
 - A code block typed with `Shift+Enter` gets its box at once, not only after a restart.
+- A note hidden at a screen edge shows what is behind it as it slides and while it is out, instead
+  of a still picture that moved along with it.
 
 ## [1.1.0] - 2026-12-16
 

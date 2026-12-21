@@ -4,9 +4,9 @@ A note let go while pushed into a left, right or top edge (see snapping.EdgeSnap
 snapped to a docked note (which aligns it on that note's edge), docks: it stays above other
 windows, slides out when the cursor reaches it and back once the cursor has left. It slides
 within its window, opaque and in one piece, frosted by a snapshot of what is behind it, and a
-ShadowWindow casts its shadow. While letting go would hide it, or slid in, it eases to
-HIDDEN_OPACITY; slid in, it lets clicks through. While docked, ``note.x`` and ``note.y`` hold
-the slid-out position.
+ShadowWindow casts its shadow. Slid out, it is live glass; slid in, its snapshot is renewed every
+FRESH_MS. While letting go would hide it, or slid in, it eases to HIDDEN_OPACITY; slid in, it
+lets clicks through. While docked, ``note.x`` and ``note.y`` hold the slid-out position.
 """
 from __future__ import annotations
 
@@ -26,8 +26,7 @@ FADE_MS = 160  # Fade to or from HIDDEN_OPACITY.
 KEEP_MARGIN = 8  # Px around a revealed note within which the cursor keeps it out.
 HIDE_DELAY_MS = 150  # How long the cursor must be away before a revealed note slides back.
 REVEAL_DELAY_MS = 60  # How long the cursor must rest on a note hidden between two monitors.
-APPROACH = 64  # Px from a hidden note within which the cursor gets its backdrop ready.
-FRESH_MS = 1000  # How long a backdrop snapshot is used for a note sliding out.
+FRESH_MS = 1000  # How long a hidden note shows the same backdrop snapshot.
 HOLD_MS = 3000  # How long a note revealed from the tray stays out if the cursor never comes.
 SLIDE_MS = 320  # Slide out.
 SLIDE_IN_MS = 240  # Slide back.
@@ -209,12 +208,13 @@ class EdgeDock(QObject):
         self._window.backdrop = (QRect(rect), pm) if pm is not None else None
         self._frosted.start()
 
-    def _frost_fresh(self) -> None:
-        """Takes a backdrop snapshot of the slid-out place unless one was taken just now."""
-        backdrop = self._window.backdrop
-        if (backdrop is None or backdrop[0] != self._revealed() or not self._frosted.isValid()
-                or self._frosted.elapsed() > FRESH_MS):
-            self._frost(self._revealed())
+    def _keep_fresh(self) -> None:
+        """Renews the snapshot behind the visible strip of a hidden note once it is older than FRESH_MS."""
+        if self._slide_glide.is_running():
+            return
+        if not self._frosted.isValid() or self._frosted.elapsed() > FRESH_MS:
+            self._frost(reveal_zone(self._revealed(), self._area, self.edge))
+            self._window.update()
 
     def _band(self, edge: str) -> QRect:
         """Returns the strip of the screen along edge that a note pushed into it can move in."""
@@ -435,6 +435,8 @@ class EdgeDock(QObject):
         revealed = self._dock_to(self._revealed(), self.edge)
         self._place(revealed)
         if not self._slide_glide.is_running():
+            if not self.shown:
+                self._frost(revealed)
             self._set_depth(0 if self.shown else hidden_depth(revealed, self.edge))
         self._keep_on_monitor()
         return True
@@ -486,12 +488,12 @@ class EdgeDock(QObject):
             self._poll.setInterval(POLL_MS)
             self._away.invalidate()
             win_effects.set_click_through(self._hwnd(), False)
-            self._frost_fresh()
+            self._frost(self._revealed())
             self._window.update()
             self._window.raise_()
             self.keep_on_top()
             self._window.unsetCursor()
-            self._slide(0)
+            self._slide(0, self._show_glass)
 
     def hide(self) -> None:
         """Slides a docked note back into its edge."""
@@ -499,7 +501,7 @@ class EdgeDock(QObject):
             self.shown = False
             self._hold.invalidate()
             win_effects.set_click_through(self._hwnd(), True)
-            if not self._window.solid:  # Live glass after a move.
+            if not self._window.solid:
                 self._frost(self._revealed())
                 self._go_solid()
             self._slide(hidden_depth(self._revealed(), self.edge), self._fade_in_place, SLIDE_IN_MS)
@@ -551,6 +553,7 @@ class EdgeDock(QObject):
             return
         cursor = QCursor.pos()
         if not self.shown:
+            self._keep_fresh()
             zone = reveal_zone(self._revealed(), self._area, self.edge)
             near = zone.adjusted(-NEAR, -NEAR, NEAR, NEAR).contains(cursor) or self._resting.isValid()
             self._poll.setInterval(POLL_MS if near else POLL_FAR_MS)
@@ -559,8 +562,6 @@ class EdgeDock(QObject):
                 return
             screen = QGuiApplication.screenAt(cursor)
             on_screen = screen is not None and screen.name() == self._screen_name
-            if zone.adjusted(-APPROACH, -APPROACH, APPROACH, APPROACH).contains(cursor):
-                self._frost_fresh()
             if not (on_screen and zone.contains(cursor)):
                 self._wait_for_leave = False
                 self._resting.invalidate()

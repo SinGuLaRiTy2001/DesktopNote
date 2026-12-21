@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from ctypes import wintypes
 
-from PySide6.QtCore import QPoint, QRect, QRectF, Qt
+from PySide6.QtCore import QEasingCurve, QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QWidget
 
@@ -29,9 +29,9 @@ class GlassWindow(QWidget):
         theme: The theme used for the glass.
         solid: Whether the window is drawn without the system acrylic.
         solid_shadow: Whether a solid window keeps its own shadow and DWM's rounded corners.
-        backdrop: The screen rect behind the window and an untinted stand-in for the acrylic there
-            (see motion.acrylic_stand_in), shown while solid and moved with content_shift; without
-            it, a solid window is opaque.
+        backdrop: A screen rect and an untinted stand-in for the acrylic there (see
+            motion.acrylic_stand_in), shown while solid. It stays in place on the screen as the
+            glass moves; without it, a solid window is opaque.
         content_shift: How far the glass is drawn moved within the window (a QPoint).
     """
 
@@ -47,6 +47,8 @@ class GlassWindow(QWidget):
         self.solid = False
         self.solid_shadow = False
         self.backdrop: tuple[QRect, QPixmap] | None = None
+        self._backdrop_alpha = 0.0  # Opacity of the backdrop over live acrylic, 1..0 in a handover.
+        self._handover: motion.Tween | None = None
         self.content_shift = QPoint()
         self._moving = False  # Being moved or resized (legacy backdrop only).
         self._intro: motion.BackdropFade | None = None  # Stand-in acrylic while fading in.
@@ -63,8 +65,8 @@ class GlassWindow(QWidget):
     def set_solid(self, solid: bool, shadow: bool = False) -> None:
         """Draws the glass without the system acrylic (solid), or with it.
 
-        A solid window shows its backdrop in place of the acrylic. Where it paints nothing, what is
-        behind it shows.
+        A solid window shows its backdrop in place of the acrylic, and fades it out over the
+        acrylic once it is no longer solid. Where it paints nothing, what is behind it shows.
 
         Args:
             solid: Whether to draw without the acrylic.
@@ -73,7 +75,25 @@ class GlassWindow(QWidget):
         if (solid, shadow) != (self.solid, self.solid_shadow):
             was_solid = self.solid
             self.solid, self.solid_shadow = solid, shadow
+            if solid != was_solid:
+                self._fade_backdrop(out=not solid)
             self._apply_glass(repaint=not was_solid)
+
+    def _fade_backdrop(self, out: bool) -> None:
+        """Fades the backdrop out over the live acrylic (out), or stops that."""
+        if self._handover is not None:
+            self._handover.stop()
+            self._handover = None
+        self._backdrop_alpha = 0.0
+        if out and NATIVE_BACKDROP and self.backdrop is not None:
+            self._backdrop_alpha = 1.0
+            self._handover = motion.Tween(self, motion.HANDOVER_MS, self._set_backdrop_alpha,
+                                          easing=QEasingCurve.InOutQuad)
+            self._handover.start()
+
+    def _set_backdrop_alpha(self, v: float) -> None:
+        self._backdrop_alpha = 1.0 - v
+        self.update()
 
     def _apply_glass(self, repaint: bool = True) -> None:
         """Applies the system acrylic (or an acrylic/blur fallback) and rounded corners.
@@ -158,15 +178,17 @@ class GlassWindow(QWidget):
         if self._intro is not None:
             self._intro.paint(p, path)
         fill = self.theme.glass_color()
-        if self.solid and self.backdrop is not None:
+        if self.backdrop is not None and (self.solid or self._backdrop_alpha > 0.0):
             rect, pm = self.backdrop
+            here = rect.translated(-self.geometry().topLeft() - self.content_shift)
             frame = QPainterPath()  # The window's rounded outline, up to its edge.
             frame.addRoundedRect(QRectF(self.rect()), WINDOW_RADIUS, WINDOW_RADIUS)
             p.save()
             p.setClipPath(frame)
+            p.setOpacity(1.0 if self.solid else self._backdrop_alpha)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
-            p.drawPixmap(rect.translated(-self.geometry().topLeft()), pm)
-            p.fillPath(frame, QColor(self.theme.system_tint))
+            p.drawPixmap(here, pm)
+            p.fillRect(here, QColor(self.theme.system_tint))
             p.restore()
             fill.setAlpha(self.theme.fill_alpha)
         elif self.solid:
