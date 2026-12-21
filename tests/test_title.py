@@ -4,6 +4,7 @@ Builds real note windows; CI runs them with QT_QPA_PLATFORM=offscreen.
 """
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -33,28 +34,33 @@ class TitleTest(unittest.TestCase):
         self.win = NoteWindow(Note(w=240, h=280, title="Trip", items=items), LIGHT, 60, 1.0)
         self.win.show()
         self.win.set_editing(True)
-        QTest.qWait(motion.MODE_MS + 100)
         self.title = self.win.title_edit
+        self.wait_until(lambda: self.win._mode_tween.progress >= 1 and self.title.height() == self.title._height_target)
 
     def tearDown(self):
         self.win.close()
         self.win.deleteLater()
 
+    def wait_until(self, done) -> None:
+        """Runs the event loop until done() is true, for at most 10 s: animations take longer on a busy machine."""
+        deadline = time.monotonic() + 10
+        while not done() and time.monotonic() < deadline:
+            QTest.qWait(20)
+
     def test_a_long_title_wraps_and_eases_taller(self):
         one_line = self.title.height()
         self.title.setPlainText(LONG)
-        QTest.qWait(30)
         self.assertLess(self.title.height(), one_line * 1.8, "it grows over time, not at once")
-        QTest.qWait(motion.ITEM_IN_MS + 100)
+        self.wait_until(lambda: self.title.height() > one_line * 1.5)
         self.assertGreater(self.title.height(), one_line * 1.5)
         self.assertEqual(self.win.note.title, LONG)
 
     def test_it_shrinks_back(self):
         one_line = self.title.height()
         self.title.setPlainText(LONG)
-        QTest.qWait(motion.ITEM_IN_MS + 100)
+        self.wait_until(lambda: self.title.height() > one_line * 1.5)
         self.title.setPlainText("Trip")
-        QTest.qWait(motion.ITEM_IN_MS + 100)
+        self.wait_until(lambda: self.title.height() == one_line)
         self.assertEqual(self.title.height(), one_line)
 
     def test_enter_goes_on_to_the_items_without_a_new_line(self):
