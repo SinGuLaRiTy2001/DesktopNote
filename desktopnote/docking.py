@@ -16,7 +16,7 @@ from PySide6.QtCore import QEasingCurve, QElapsedTimer, QObject, QPoint, QRect, 
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication
 
-from . import motion, win_effects
+from . import fullscreen, motion, win_effects
 from .glass import ShadowWindow
 from .snapping import GAP, HIDE_EDGES, Rect, Stick, continues, overlap, past_edge
 
@@ -549,7 +549,7 @@ class EdgeDock(QObject):
         Checks come every POLL_MS while the note is out or the cursor is within NEAR of its
         strip, and every POLL_FAR_MS otherwise.
         """
-        if self._dragging or not self._window.isVisible():
+        if self._dragging or not self._window.isVisible() or fullscreen.is_behind(self._hwnd()):
             return
         cursor = QCursor.pos()
         if not self.shown:

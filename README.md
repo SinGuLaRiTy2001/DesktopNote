@@ -35,7 +35,8 @@ line lets scripts and AI agents add to your notes too.
 - Drag an item out of its note to open it in a panel of its own.
 - Find text in a note or in all notes.
 - Colour tags, from a set of preset colours or any custom colour, so notes are easy to tell apart.
-- Keep on Top for notes that should stay above other windows.
+- Keep on Top for notes that should stay above other windows; full-screen games and videos still
+  cover them.
 
 ### Desktop experience
 

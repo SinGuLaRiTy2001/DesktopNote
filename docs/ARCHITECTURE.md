@@ -50,7 +50,7 @@ flowchart LR
 | Notes on screen | `note_window.py`, `item_panel.py`, `items.py`, `image_view.py`, `glass.py`, `motion.py` |
 | Editing | `history.py`, `selection.py`, `reorder.py`, `markdown.py`, `md_edit.py`, `rich_text.py`, `code_highlight.py`, `images.py` |
 | Finding | `search.py`, `search_ui.py` |
-| Placing notes | `snapping.py`, `docking.py` |
+| Placing notes | `snapping.py`, `docking.py`, `fullscreen.py` |
 | Menus, popups and controls | `menus.py`, `popups.py`, `controls.py`, `about.py` |
 | Look and text | `theme.py`, `icons.py`, `i18n.py`, `dates.py` |
 | Data | `models.py`, `storage.py`, `commands.py`, `cli.py` |

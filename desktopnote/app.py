@@ -19,6 +19,7 @@ from . import __version__, commands, i18n, icons, images, motion, win_effects
 from .about import AboutWindow
 from .controls import SegmentedControl, TextSizeSlider
 from .dates import default_due, reminder_state
+from .fullscreen import FullscreenWatch
 from .i18n import tr
 from .instance import COMMAND_PREFIX, SERVER_NAME, claim
 from .menus import GlassMenu, glass_menu
@@ -88,6 +89,7 @@ class DesktopNoteApp:
         theme: The current Theme (light or dark).
         save_timer: Single-shot timer behind schedule_save.
         reminder_timer: Periodic timer that runs check_reminders.
+        fullscreen_watch: Keeps notes behind full-screen apps.
         tray: The system tray icon.
         tray_menu: The tray icon's context menu, rebuilt each time it opens.
     """
@@ -133,6 +135,8 @@ class DesktopNoteApp:
 
         self.reminder_timer = QTimer(interval=20_000)
         self.reminder_timer.timeout.connect(self.check_reminders)
+
+        self.fullscreen_watch = FullscreenWatch(qapp)
 
         self.updates = UpdateFlow(__version__, data_dir())  # Shown in the About window.
         self.updates.quit_requested.connect(self.quit)  # The update installs once the app has quit.
@@ -188,6 +192,7 @@ class DesktopNoteApp:
             self._open_window(note)
         self.check_reminders()
         self.reminder_timer.start()
+        self.fullscreen_watch.start()
         self._report_unreadable()
         confirm_started()  # Lets a running update finish.
 

@@ -10,7 +10,7 @@ from PySide6.QtCore import QElapsedTimer, QPointF, QRect, QRectF, QSize, QSizeF,
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QWidget
 
-from . import docking, icons, images, motion, snapping, win_effects
+from . import docking, fullscreen, icons, images, motion, snapping, win_effects
 from .compat import override
 from .i18n import tr
 from .menus import glass_menu
@@ -356,6 +356,8 @@ class ImageView(QWidget):
 
     def _follow_cursor(self) -> None:
         """Slides a hidden picture out when the cursor reaches it, and back once it has left."""
+        if fullscreen.is_behind(int(self.winId())):
+            return
         at = QPointF(self.mapFromGlobal(QCursor.pos()))
         if not self._slid_out:
             if (self._picture & QRectF(self.rect())).contains(at):

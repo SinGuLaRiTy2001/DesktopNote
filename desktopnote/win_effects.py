@@ -135,6 +135,18 @@ if IS_WINDOWS:
     _IsWindowVisible = _user32.IsWindowVisible
     _IsWindowVisible.argtypes = [wintypes.HWND]
     _IsWindowVisible.restype = wintypes.BOOL
+    _GetForegroundWindow = _user32.GetForegroundWindow
+    _GetForegroundWindow.argtypes = []
+    _GetForegroundWindow.restype = wintypes.HWND
+    _GetClassName = _user32.GetClassNameW
+    _GetClassName.argtypes = [wintypes.HWND, wintypes.LPWSTR, c_int]
+    _GetClassName.restype = c_int
+    _IsIconic = _user32.IsIconic
+    _IsIconic.argtypes = [wintypes.HWND]
+    _IsIconic.restype = wintypes.BOOL
+    _IsZoomed = _user32.IsZoomed
+    _IsZoomed.argtypes = [wintypes.HWND]
+    _IsZoomed.restype = wintypes.BOOL
     _DwmGetWindowAttribute = _dwmapi.DwmGetWindowAttribute
     _DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
     _DwmGetWindowAttribute.restype = ctypes.c_long
@@ -148,9 +160,11 @@ else:  # pragma: no cover
     _GetWindowLong = None
     _SetWindowDisplayAffinity = None
     _GetWindow = None
+    _GetForegroundWindow = None
 
 HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
-GWL_EXSTYLE = -20
+GWL_STYLE, GWL_EXSTYLE = -16, -20
+WS_CAPTION = 0x00C00000
 WS_EX_TRANSPARENT = 0x00000020
 WS_EX_TOPMOST = 0x00000008
 WDA_NONE, WDA_EXCLUDEFROMCAPTURE = 0x00, 0x11
@@ -279,6 +293,36 @@ def windows_behind(hwnd: int) -> list[int]:
             found.append(int(behind))
         behind = _GetWindow(behind, GW_HWNDNEXT)
     return found
+
+
+def foreground_window() -> int:
+    """Returns the handle of the window in use, or 0 if there is none."""
+    return int(_GetForegroundWindow() or 0) if _GetForegroundWindow is not None else 0
+
+
+def window_class(hwnd: int) -> str:
+    """Returns the name of a window's class, or "" on failure."""
+    if _GetForegroundWindow is None:
+        return ""
+    name = ctypes.create_unicode_buffer(256)
+    return name.value if _GetClassName(hwnd, name, len(name)) else ""
+
+
+def fills(hwnd: int, monitor: tuple[int, int, int, int]) -> bool:
+    """Returns whether a shown window fills a monitor, as a full-screen or borderless app does.
+
+    A maximised window with a title bar does not count, even where no taskbar takes up room.
+
+    Args:
+        hwnd: Native window handle.
+        monitor: The monitor's rect in physical pixels.
+    """
+    rect = window_rect(hwnd)
+    if rect is None or not _IsWindowVisible(hwnd) or _IsIconic(hwnd):
+        return False
+    if _IsZoomed(hwnd) and _GetWindowLong(hwnd, GWL_STYLE) & WS_CAPTION == WS_CAPTION:
+        return False
+    return rect[0] <= monitor[0] and rect[1] <= monitor[1] and rect[2] >= monitor[2] and rect[3] >= monitor[3]
 
 
 def set_capture_excluded(hwnd: int, on: bool) -> bool:

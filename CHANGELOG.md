@@ -19,6 +19,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A code block typed with `Shift+Enter` gets its box at once, not only after a restart.
 - A note hidden at a screen edge shows what is behind it as it slides and while it is out, instead
   of a still picture that moved along with it.
+- Notes that stay on top, or hide at an edge, go behind a full-screen or borderless game or video on
+  their screen, and come back when you leave it.
 
 ## [1.1.0] - 2026-12-16
 
