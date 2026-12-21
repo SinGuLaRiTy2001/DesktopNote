@@ -127,17 +127,23 @@ class SpanSelection(QObject):
     def copy(self) -> None:
         """Copies the selected text to the clipboard, with its formatting and the state of to-dos.
 
-        To-dos and reminders selected from their start become Markdown tasks ("- [x] milk").
+        To-dos and reminders selected from their start get a box ("☑ milk"), or become Markdown
+        tasks ("- [x] milk") while the note is edited.
         """
-        texts, html = [], []
+        texts, html, sources = [], [], []
         for row, start, end in self._ordered():
-            text, formatted = row.editor.toPlainText()[start:end], row.editor.html_between(start, end)
+            text, formatted, source = row.editor.copied(start, end)
             if row.item.type != "text" and start == 0 and text:
-                text = f"- [{'x' if row.item.done else ' '}] {text}"
-                formatted = formatted.replace(">", ">☑ " if row.item.done else ">☐ ", 1)
-            texts.append(text)
+                box, task = ("☑ ", "- [x] ") if row.item.done else ("☐ ", "- [ ] ")
+                text = (box if row.editor.isReadOnly() else task) + text
+                source = task + source
+                formatted = formatted.replace(">", ">" + box, 1)
+            if text or source == text:  # A picture alone shows no text.
+                texts.append(text)
             html.append(formatted)
-        QApplication.clipboard().setMimeData(rich_text.mime_data("\n".join(texts), "".join(html)))
+            sources.append(source)
+        QApplication.clipboard().setMimeData(
+            rich_text.mime_data("\n".join(texts), "".join(html), "\n".join(sources)))
 
     def delete(self) -> ItemRow | None:
         """Deletes the selected text, joining what is left of the first and last items; returns the first row.

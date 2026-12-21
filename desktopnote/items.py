@@ -658,17 +658,33 @@ class AutoTextEdit(QTextEdit):
     @override
     def createMimeDataFromSelection(self):
         cursor = self.textCursor()
-        text = cursor.selection().toPlainText()
-        if self._markdown is None:
-            return rich_text.mime_data(text)
-        return rich_text.mime_data(text, self.html_between(cursor.selectionStart(), cursor.selectionEnd()))
+        return rich_text.mime_data(*self.copied(cursor.selectionStart(), cursor.selectionEnd()))
 
-    def html_between(self, start: int, end: int) -> str:
-        """Returns the text from start to end as HTML, its Markdown turned into formatting."""
-        cursor = self.textCursor()
-        cursor.setPosition(start)
-        full = self._markdown is not None and self._markdown.full
-        return rich_text.to_html(self.toPlainText()[start:end], full, md_edit.open_fence(cursor) if full else 0)
+    def copied(self, start: int, end: int) -> tuple[str, str, str]:
+        """Returns what a copy of the text from start to end holds.
+
+        Args:
+            start: Where the copied text starts.
+            end: Where it ends.
+
+        Returns:
+            The plain text as it shows, with Markdown marks only while the note is edited; the HTML
+            for other apps, or "" for a title; and the Markdown for notes.
+        """
+        text = self.toPlainText()
+        raw = text[start:end]
+        if self._markdown is None:
+            return raw, "", raw
+        full = self._markdown.full
+        own = rich_text.part(text, start, end, full)
+        html = rich_text.to_html(own, full)
+        if not self.isReadOnly():
+            return raw, html, raw
+        first, last = self.textCursor(), self.textCursor()
+        first.setPosition(start)
+        last.setPosition(end)
+        in_code = full and md_edit.open_fence(first) and md_edit.open_fence(last) and markdown.FENCE not in raw
+        return rich_text.visible(text, start, end, full), html, raw if in_code else own
 
     @override
     def canInsertFromMimeData(self, source):

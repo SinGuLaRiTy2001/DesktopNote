@@ -1,5 +1,6 @@
 """Formatted text on the clipboard: notes' Markdown as HTML for other apps, and their HTML as Markdown.
 
+A copied part of an item's text comes as it shows (visible) and as Markdown of its own (part).
 Only what markdown.py can show is converted: bold, italic, strikethrough, code, links, headings,
 lists, quotes and code blocks. Pictures, colours, fonts and table borders are left out.
 """
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 from html import escape
 from html.parser import HTMLParser
 from itertools import groupby
-from typing import NamedTuple
+from typing import Iterator, NamedTuple
 
 from PySide6.QtCore import QMimeData
 
@@ -18,53 +19,150 @@ from . import markdown
 from .compat import override
 
 # --- Clipboard -----------------------------------------------------------------
-FROM_NOTE = "application/x-desktopnote"  # Marks text copied from a note, whose plain text is its Markdown.
+FROM_NOTE = "application/x-desktopnote"  # Holds the Markdown of text copied from a note.
 
 
-def mime_data(text: str, html: str = "") -> QMimeData:
+def mime_data(text: str, html: str = "", source: str | None = None) -> QMimeData:
     """Returns clipboard data for text copied from a note.
 
     Args:
-        text: The text as the note holds it.
+        text: The text other apps get as plain text.
         html: The same text as HTML, or "" to offer none.
+        source: The Markdown a note gets, if it is not text.
     """
     data = QMimeData()
     data.setText(text)
-    data.setData(FROM_NOTE, b"1")
+    data.setData(FROM_NOTE, (text if source is None else source).encode())
     if html:
         data.setHtml(html)
     return data
 
 
 def markdown_from(source: QMimeData, full: bool) -> str | None:
-    """Returns the formatted text in clipboard data as Markdown, or None if its plain text says it all.
+    """Returns the formatted text in clipboard data as Markdown, or None to paste its plain text as it is.
 
     Args:
         source: The data pasted or dropped.
         full: Whether the text goes into a text item (see from_html).
     """
     if source.hasFormat(FROM_NOTE):
-        return None if full else _TASK_LINE.sub("", source.text())
+        text = bytes(source.data(FROM_NOTE).data()).decode()
+        as_shown = text != source.text()  # Copied without its marks.
+        if full:
+            return text if as_shown else None
+        if as_shown:  # A to-do cannot show block marks, so only the inline styles are kept.
+            text = from_html(source.html(), full) or source.text()
+        return _TASK_LINE.sub("", text)
     return from_html(source.html(), full) if source.hasHtml() else None
+
+
+# --- Parts of Markdown ---------------------------------------------------------
+def _touched(text: str, start: int, end: int, full: bool) -> Iterator[tuple[str, int, int, int, markdown.Line]]:
+    """Yields (line, first, last, fence, parsed) for the lines a part of the text reaches.
+
+    first and last are where the part starts and ends in the line, and fence is the fence open before it.
+    """
+    base = fence = 0
+    for line in text.split("\n"):
+        if base > end:
+            return
+        parsed = markdown.line_spans(line, full, fence)
+        if base + len(line) >= start:
+            yield line, max(0, start - base), min(len(line), end - base), fence, parsed
+        base, fence = base + len(line) + 1, parsed.fence
+
+
+def _marks(line: str, spans: list[markdown.Span]) -> list[bool]:
+    """Returns for each character of a line whether it is part of a mark."""
+    marks = [False] * len(line)
+    for span in spans:
+        if span.role == "mark":
+            marks[span.start:span.end] = [True] * (span.end - span.start)
+    return marks
+
+
+def visible(text: str, start: int, end: int, full: bool = True) -> str:
+    """Returns a part of Markdown as it shows while it is not edited: without marks, fences and pictures.
+
+    Args:
+        text: The whole Markdown.
+        start: Where the part starts.
+        end: Where it ends.
+        full: Whether block syntax applies (see markdown.line_spans).
+    """
+    lines = []
+    for line, first, last, fence, parsed in _touched(text, start, end, full):
+        if parsed.bare or full and not fence and markdown.image_source(line):
+            continue
+        marks = _marks(line, parsed.spans)
+        lines.append("".join(line[i] for i in range(first, last) if not marks[i]))
+    return "\n".join(lines)
+
+
+def part(text: str, start: int, end: int, full: bool = True) -> str:
+    """Returns a part of Markdown as Markdown of its own, with the marks of styles and fences it cuts.
+
+    Args:
+        text: The whole Markdown.
+        start: Where the part starts.
+        end: Where it ends.
+        full: Whether block syntax applies (see markdown.line_spans).
+    """
+    lines, inside = [], None
+    for line, first, last, fence, parsed in _touched(text, start, end, full):
+        # Nothing of the line is selected; hidden marks before the position still bring it along.
+        if first == last and line and (parsed.bare or not any(_marks(line, parsed.spans)[:first])):
+            if not parsed.bare:
+                lines.append("")
+            continue
+        inside = fence if inside is None else inside
+        lines.append(_part_of_line(line, first, last, parsed, full))
+    if inside:
+        lines.insert(0, "`" * inside)
+    fence = 0
+    for line in lines:
+        fence = markdown.line_spans(line, full, fence).fence
+    return "\n".join(lines + ["`" * fence] if fence else lines)
+
+
+def _part_of_line(line: str, first: int, last: int, parsed: markdown.Line, full: bool) -> str:
+    """Returns a line from first to last, with the marks of the styles this cuts; marks at its ends come along."""
+    marks = _marks(line, parsed.spans)
+    first = 0 if all(marks[:first]) else first
+    last = len(line) if all(marks[last:]) else last
+    if first == 0 and last == len(line):
+        return line
+    if parsed.boxed:
+        return "".join(line[i] for i in range(first, last) if not marks[i])
+    block = markdown.block_length(line) if full and first == 0 else 0
+    runs = []
+    for i in range(max(first, block), last):
+        if not marks[i]:
+            styles = frozenset(s.role for s in parsed.spans if s.start <= i < s.end) & _TAGS.keys()
+            link = any(s.role == "link" and s.start <= i < s.end for s in parsed.spans)
+            runs.append(_Run(line[i], styles, (markdown.link_at(line, i) or "") if link else ""))
+    joined = [_Run("".join(run.text for run in group), *key)
+              for key, group in groupby(runs, key=lambda run: (run.styles, run.link))]
+    return line[:min(block, last)] + _inline_markdown(joined)
 
 
 # --- Markdown to HTML ----------------------------------------------------------
 _TAGS = {"code": "code", "bold": "b", "italic": "i", "strike": "s"}
 _TASK = re.compile(r"\[([ xX])\] ")
-_TASK_LINE = re.compile(r"^- \[[ x]\] ", re.M)
+_TASK_LINE = re.compile(r"^(?:- \[[ x]\]|[☐☑]) ", re.M)
 
 
-def to_html(text: str, full: bool = True, fence: int = 0) -> str:
+def to_html(text: str, full: bool = True) -> str:
     """Returns Markdown as HTML, its marks turned into formatting.
 
     Args:
         text: The Markdown.
         full: Whether block syntax applies (see markdown.line_spans).
-        fence: The backticks of the fence open before the text, or 0.
     """
     out: list[str] = []
     lists: list[tuple[int, str]] = []  # The indent and tag of each open list, outermost first.
-    code: list[str] | None = [] if fence else None  # The lines of the open code block.
+    code: list[str] | None = None  # The lines of the open code block.
+    fence = 0
 
     def close_lists(indent: int = -1) -> None:
         while lists and lists[-1][0] > indent:

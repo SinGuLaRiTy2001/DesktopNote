@@ -198,6 +198,12 @@ def marker_length(line: str) -> int:
     return m.end() if m else 0
 
 
+def block_length(line: str) -> int:
+    """Returns the length of the heading, quote or list marker that starts a line, or 0."""
+    m = _HEADING.match(line) or _QUOTE.match(line)
+    return m.end() if m else marker_length(line)
+
+
 def plain(text: str) -> str:
     """Returns the text with its Markdown marks removed, for labels such as the tray menu's."""
     lines, fence = [], 0

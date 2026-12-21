@@ -7,10 +7,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Formatted text keeps its formatting between notes and other apps such as Word, email and web
-  pages: bold, italic, strikethrough, links, headings, lists, quotes and code. `Ctrl+Shift+V` pastes
-  the text alone.
-- To-dos and reminders copied together with other items keep their state, as `- [ ]` or `- [x]`.
+- Copying and pasting between notes and apps such as Word, email and browsers keeps bold, italic,
+  strikethrough, links, headings, lists, quotes and code. `Ctrl+Shift+V` pastes the text alone.
+- Text copied while a note is not being edited is what you see, without Markdown marks.
+- To-dos and reminders copied together with other items keep their state, as ☐ or ☑, or as `- [ ]`
+  or `- [x]` while editing.
 
 ### Fixed
 

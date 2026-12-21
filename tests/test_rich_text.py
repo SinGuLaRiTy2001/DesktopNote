@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from desktopnote.models import Item, Note  # noqa: E402
 from desktopnote.note_window import NoteWindow  # noqa: E402
-from desktopnote.rich_text import from_html, to_html  # noqa: E402
+from desktopnote.rich_text import from_html, part, to_html, visible  # noqa: E402
 from desktopnote.theme import LIGHT  # noqa: E402
 
 _app = QApplication.instance() or QApplication(sys.argv)
@@ -31,8 +31,8 @@ class ToHtmlTest(unittest.TestCase):
 
     def test_inline_styles(self):
         html = to_html("**b** *i* ~~s~~ `c<d` [l](https://x.y)")
-        for part in ("<b>b</b>", "<i>i</i>", "<s>s</s>", "<code>c&lt;d</code>", '<a href="https://x.y">l</a>'):
-            self.assertIn(part, html)
+        for piece in ("<b>b</b>", "<i>i</i>", "<s>s</s>", "<code>c&lt;d</code>", '<a href="https://x.y">l</a>'):
+            self.assertIn(piece, html)
         self.assertNotIn("*", html)
 
     def test_blocks(self):
@@ -40,7 +40,6 @@ class ToHtmlTest(unittest.TestCase):
         self.assertEqual(to_html("- a\n  - b\n- [x] c"), "<ul><li>a<ul><li>b</li></ul></li><li>☑ c</li></ul>")
         self.assertEqual(to_html("3. a\n4. b"), '<ol start="3"><li>a</li><li>b</li></ol>')
         self.assertIn("<code>a\n  # b</code></pre>", to_html("```py\na\n  # b\n```"))
-        self.assertIn("<code># a</code></pre>", to_html("# a", fence=3), "a part of a code block is code")
         self.assertIn("Run: </p><pre", to_html("Run: ```\nx\n```"))
         self.assertEqual(to_html("```\na\n```\n```\nb\n```").count("<pre"), 2)
 
@@ -98,6 +97,35 @@ class FromHtmlTest(unittest.TestCase):
         self.assertEqual(from_html("<h1>T</h1><p><b>b</b></p>", full=False), "T\n**b**")
 
 
+class PartTest(unittest.TestCase):
+    """A part of an item's text, as it shows and as Markdown of its own."""
+
+    def check(self, text, selected, shown, own, full=True):
+        """Checks the part of text between the two | in selected."""
+        start = selected.index("|")
+        end = selected.index("|", start + 1) - 1
+        self.assertEqual(selected.replace("|", ""), text)
+        self.assertEqual((visible(text, start, end, full), part(text, start, end, full)), (shown, own), selected)
+
+    def test_marks_are_left_out_of_what_shows(self):
+        text = "# T\n**b** [l](https://x.y) `c`\n- a\n> q\n![](p.png)\n```py\n# x\n```\nend"
+        self.check(text, f"|{text}|", "T\nb l c\n- a\nq\n# x\nend", text)
+        self.check("# **x**", "|# **x**|", "# x", "# **x**", full=False)
+        self.check("2 * 3 * 4", "|2 * 3 * 4|", "2 * 3 * 4", "2 * 3 * 4")
+
+    def test_cut_styles_get_their_marks_back(self):
+        self.check("a **bold** c", "a **b|ol|d** c", "ol", "**ol**")
+        self.check("**bold** c", "**|bold|** c", "bold", "**bold**")
+        self.check("[link](https://x.y)", "[li|nk](https://x.y)|", "nk", "[nk](https://x.y)")
+        self.check("# Title here", "# |Title| here", "Title", "# Title")
+        self.check("# Title here", "# Title |here|", "here", "here")
+
+    def test_cut_code_blocks_get_their_fences_back(self):
+        text = "a\n```\nb\nc\n```\nd"
+        self.check(text, "|a\n```\nb|\nc\n```\nd", "a\nb", "a\n```\nb\n```")
+        self.check(text, "a\n```\nb\n|c\n```\nd|", "c\nd", "```\nc\n```\nd")
+
+
 class NoteClipboardTest(unittest.TestCase):
     """Items copy and paste formatted text."""
 
@@ -137,6 +165,33 @@ class NoteClipboardTest(unittest.TestCase):
         self.text.clear()
         self.text.paste()
         self.assertEqual(self.text.toPlainText(), self.source, "back in a note it is the same text")
+        self.select(self.text, 0, 3)
+        self.text.copy()
+        self.text.setPlainText("see ")
+        self.text.moveCursor(QTextCursor.End)
+        self.text.paste()
+        self.assertEqual(self.text.toPlainText(), "see # T", "copied with its marks, it keeps them")
+
+    def test_outside_edit_mode_a_copy_is_what_shows(self):
+        self.win.set_editing(False)
+        self.text.selectAll()
+        self.text.copy()
+        data = QApplication.clipboard().mimeData()
+        self.assertEqual(data.text(), "T\nb\n# c")
+        self.assertIn("<b>b</b>", data.html())
+        span = self.win.span
+        span._anchor, span._head = (self.win.rows[0], 4), (self.win.rows[2], 3)
+        span.copy()
+        self.assertEqual(QApplication.clipboard().text(), "b\n# c\n☑ milk\n☐ tea")
+        span.clear()
+        self.win.set_editing(True)
+        self.todo.clear()
+        self.todo.paste()
+        self.assertEqual(self.todo.toPlainText().splitlines()[0], "**b**")
+        self.assertNotIn("☑", self.todo.toPlainText())
+        self.text.clear()
+        self.text.paste()
+        self.assertEqual(self.text.toPlainText(), "**b**\n```\n# c\n```\n- [x] milk\n- [ ] tea")
 
     def test_part_of_a_code_block_copies_as_code(self):
         start = self.source.index("# c")
