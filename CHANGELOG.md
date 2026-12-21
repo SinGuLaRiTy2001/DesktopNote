@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
 ### Added
 
 - Copying and pasting between notes and apps such as Word, email and browsers keeps bold, italic,
@@ -272,7 +274,8 @@ The first stable release. It holds everything in the release candidates below.
 - Reminder notifications, keep-on-top, and a tray menu listing every note.
 - Settings for theme, language (English and Simplified Chinese), text size and start at login.
 
-[Unreleased]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0rc8...v1.0.0
 [1.0.0rc8]: https://github.com/SinGuLaRiTy2001/DesktopNote/compare/v1.0.0rc7...v1.0.0rc8
